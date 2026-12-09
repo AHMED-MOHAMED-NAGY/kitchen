@@ -27,10 +27,32 @@ jobs:
       - name: Publish
         run: dotnet publish backend/Kitchen.Api.csproj --configuration Release --output ./publish --runtime win-x86 --self-contained false
 
-      - name: Deploy to MonsterASP.NET via WebDeploy
-        uses: rasmusbuchholdt/simply-web-deploy@2.1.0
-        with:
-          website-name: ${{ secrets.WEBSITE_NAME }}
-          server-computer-name: ${{ secrets.SERVER_COMPUTER_NAME }}
-          server-username: ${{ secrets.SERVER_USERNAME }}
-          server-password: ${{ secrets.SERVER_PASSWORD }}
+      - name: Deploy to MonsterASP.NET via MSDeploy
+        shell: powershell
+        env:
+          WEBSITE_NAME: ${{ secrets.WEBSITE_NAME }}
+          SERVER_COMPUTER_NAME: ${{ secrets.SERVER_COMPUTER_NAME }}
+          SERVER_USERNAME: ${{ secrets.SERVER_USERNAME }}
+          SERVER_PASSWORD: ${{ secrets.SERVER_PASSWORD }}
+        run: |
+          $msdeploy = "C:\Program Files\IIS\Microsoft Web Deploy V3\msdeploy.exe"
+          if (-not (Test-Path $msdeploy)) {
+            $msdeploy = "C:\Program Files (x86)\IIS\Microsoft Web Deploy V3\msdeploy.exe"
+          }
+
+          $computerName = $env:SERVER_COMPUTER_NAME.Trim()
+          if (-not $computerName.StartsWith("http")) {
+            $computerName = "https://${computerName}:8172/msdeploy.axd?site=$($env:WEBSITE_NAME.Trim())"
+          }
+
+          & $msdeploy `
+            -verb:sync `
+            -source:contentPath="$PWD\publish" `
+            -dest:contentPath="$($env:WEBSITE_NAME.Trim())",computerName="$computerName",userName="$($env:SERVER_USERNAME.Trim())",password="$($env:SERVER_PASSWORD.Trim())",authType="Basic" `
+            -enableRule:AppOffline `
+            -enableRule:DoNotDeleteRule `
+            -allowUntrusted
+
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
