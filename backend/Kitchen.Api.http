@@ -1,0 +1,6 @@
+@Kitchen.Api_HostAddress = http://localhost:5282
+
+GET {{Kitchen.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
