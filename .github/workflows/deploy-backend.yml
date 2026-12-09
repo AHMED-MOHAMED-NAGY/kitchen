@@ -3,9 +3,6 @@ name: Deploy Backend to MonsterASP.NET
 on:
   push:
     branches: ["main", "develop"]
-    paths:
-      - "backend/**"
-      - ".github/workflows/deploy-backend.yml"
   workflow_dispatch:
 
 jobs:
@@ -28,7 +25,7 @@ jobs:
         run: dotnet build backend/Kitchen.Api.csproj --configuration Release --no-restore
 
       - name: Publish
-        run: dotnet publish backend/Kitchen.Api.csproj --configuration Release --output ./publish
+        run: dotnet publish backend/Kitchen.Api.csproj --configuration Release --output ./publish --runtime win-x86 --self-contained false
 
       - name: Deploy to MonsterASP.NET via WebDeploy
         uses: rasmusbuchholdt/simply-web-deploy@2.1.0
