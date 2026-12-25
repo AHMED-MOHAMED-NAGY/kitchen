@@ -1,49 +1,48 @@
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { 
-  ShoppingBag, 
-  UtensilsCrossed, 
-  ChefHat, 
-  ShieldCheck, 
-  Globe, 
+import {
+  ShoppingBag,
+  Globe,
   Store,
+  ChefHat,
+  ShieldCheck,
+  UtensilsCrossed,
   ChevronDown,
-  Sparkles,
+  Lock,
+  LogOut,
+  User as UserIcon,
   Sun,
   Moon,
-  User as UserIcon,
-  LogOut,
-  Lock,
-  KeyRound
+  Package,
 } from 'lucide-react'
 import type { SupportedLanguage, User } from '../types'
 
+export type AppView = 'marketplace' | 'portfolio' | 'kitchen' | 'admin' | 'my_orders' | 'profile'
+
 interface NavbarProps {
-  currentView: 'marketplace' | 'portfolio' | 'kitchen' | 'admin'
-  setCurrentView: (view: 'marketplace' | 'portfolio' | 'kitchen' | 'admin') => void
-  cartItemCount: number
-  cartTotal: number
+  currentView: AppView
+  onViewChange: (view: AppView) => void
+  cartCount: number
   onOpenCart: () => void
+  pendingOrdersCount: number
   currentUser: User | null
   onOpenAuthModal: () => void
   onLogout: () => void
   theme: 'light' | 'dark'
   onToggleTheme: () => void
-  onOpenJwtModal: () => void
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   currentView,
-  setCurrentView,
-  cartItemCount,
-  cartTotal,
+  onViewChange,
+  cartCount,
   onOpenCart,
+  pendingOrdersCount,
   currentUser,
   onOpenAuthModal,
   onLogout,
   theme,
   onToggleTheme,
-  onOpenJwtModal,
 }) => {
   const { t, i18n } = useTranslation()
   const currentLang = (i18n.language || 'ar') as SupportedLanguage
@@ -53,8 +52,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   const handleLanguageChange = (lang: SupportedLanguage) => {
     i18n.changeLanguage(lang)
     setLangMenuOpen(false)
-    
-    // Update URL prefix (/ar, /en, /tr) respecting Vite base path
     const base = import.meta.env.BASE_URL.replace(/\/$/, '')
     const pathWithoutBase = base && window.location.pathname.startsWith(base)
       ? window.location.pathname.slice(base.length)
@@ -70,250 +67,215 @@ export const Navbar: React.FC<NavbarProps> = ({
     { code: 'tr', label: 'Türkçe (TR)', flag: '🇹🇷' },
   ]
 
-  return (
-    <>
-      {/* Top Header */}
-      <header className="sticky top-0 z-40 w-full glass-panel border-b border-slate-200/80 dark:border-slate-800 transition-colors">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between gap-3">
-          
-          {/* Brand Logo & Tagline */}
-          <div 
-            onClick={() => setCurrentView('marketplace')}
-            className="flex items-center gap-2.5 cursor-pointer group select-none shrink-0"
-          >
-            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-amber-600 via-rose-500 to-orange-400 p-0.5 shadow-md shadow-rose-500/20 group-hover:scale-105 transition-transform duration-300">
-              <div className="w-full h-full bg-white dark:bg-slate-900 rounded-[14px] flex items-center justify-center">
-                <UtensilsCrossed className="w-5 h-5 sm:w-6 sm:h-6 text-rose-500 group-hover:rotate-12 transition-transform duration-300" />
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-xl sm:text-2xl font-black tracking-tight bg-gradient-to-r from-amber-600 via-rose-600 to-orange-500 bg-clip-text text-transparent">
-                  {t('brand.name')}
-                </span>
-                <span className="hidden xs:inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                  <Sparkles className="w-2.5 h-2.5 text-amber-600 animate-pulse" />
-                  Artisan
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden md:block">
-                {t('brand.tagline')}
-              </p>
-            </div>
-          </div>
+  const isKitchenOrAdmin = currentUser?.role === 'kitchen' || currentUser?.role === 'admin'
+  const isAdmin = currentUser?.role === 'admin'
 
-          {/* Desktop Navigation Switcher (Hidden on Mobile screens to prevent overflow!) */}
-          <nav className="hidden lg:flex items-center p-1 bg-slate-100/90 dark:bg-slate-800/80 rounded-xl border border-slate-200 dark:border-slate-700/80 text-xs sm:text-sm font-semibold shadow-inner">
+  return (
+    <header className="sticky top-0 z-40 w-full glass-panel border-b border-[#D9BF77]/40 dark:border-[#A45B3D]/30 transition-colors">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between gap-3">
+        {/* Brand Logo */}
+        <button
+          onClick={() => onViewChange('marketplace')}
+          className="flex items-center gap-2.5 group focus:outline-none"
+        >
+          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-[#6A2C2E] to-[#A45B3D] flex items-center justify-center shadow-lg shadow-[#6A2C2E]/25 group-hover:scale-105 transition-transform">
+            <UtensilsCrossed className="w-5 h-5 sm:w-6 sm:h-6 text-[#F0E5D8]" />
+          </div>
+          <div className="flex flex-col text-start">
+            <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#6A2C2E] dark:text-[#D9BF77]">
+              {t('app.title')}
+            </span>
+            <span className="text-[10px] sm:text-xs text-[#6A2C2E]/75 dark:text-[#F0E5D8]/70 font-medium hidden sm:block leading-none mt-0.5">
+              {t('app.tagline')}
+            </span>
+          </div>
+        </button>
+
+        {/* Center Navigation (Role-aware) */}
+        <nav className="hidden md:flex items-center bg-[#F0E5D8] dark:bg-[#2A1112] p-1 rounded-2xl border border-[#D9BF77]/50 dark:border-[#A45B3D]/30">
+          <button
+            onClick={() => onViewChange('marketplace')}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold transition-all ${
+              currentView === 'marketplace' || currentView === 'portfolio'
+                ? 'bg-[#6A2C2E] text-[#F0E5D8] shadow-sm'
+                : 'text-[#2B1414] dark:text-[#F0E5D8]/80 hover:text-[#6A2C2E] dark:hover:text-[#D9BF77]'
+            }`}
+          >
+            <Store className="w-4 h-4" />
+            <span>{t('nav.marketplace')}</span>
+          </button>
+
+          {currentUser && (
             <button
-              onClick={() => setCurrentView('marketplace')}
-              className={`flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg transition-all duration-200 ${
-                currentView === 'marketplace' || currentView === 'portfolio'
-                  ? 'bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              onClick={() => onViewChange('my_orders')}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold transition-all ${
+                currentView === 'my_orders'
+                  ? 'bg-[#6A2C2E] text-[#F0E5D8] shadow-sm'
+                  : 'text-[#2B1414] dark:text-[#F0E5D8]/80 hover:text-[#6A2C2E] dark:hover:text-[#D9BF77]'
               }`}
             >
-              <Store className="w-4 h-4" />
-              <span>{t('nav.explore')}</span>
+              <Package className="w-4 h-4" />
+              <span>طلباتي</span>
             </button>
+          )}
 
+          {currentUser && (
             <button
-              onClick={() => setCurrentView('kitchen')}
-              className={`flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg transition-all duration-200 ${
+              onClick={() => onViewChange('profile')}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold transition-all ${
+                currentView === 'profile'
+                  ? 'bg-[#6A2C2E] text-[#F0E5D8] shadow-sm'
+                  : 'text-[#2B1414] dark:text-[#F0E5D8]/80 hover:text-[#6A2C2E] dark:hover:text-[#D9BF77]'
+              }`}
+            >
+              <UserIcon className="w-4 h-4" />
+              <span>ملفي</span>
+            </button>
+          )}
+
+          {isKitchenOrAdmin && (
+            <button
+              onClick={() => onViewChange('kitchen')}
+              className={`relative flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold transition-all ${
                 currentView === 'kitchen'
-                  ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-[#6A2C2E] text-[#F0E5D8] shadow-sm'
+                  : 'text-[#2B1414] dark:text-[#F0E5D8]/80 hover:text-[#6A2C2E] dark:hover:text-[#D9BF77]'
               }`}
             >
               <ChefHat className="w-4 h-4" />
-              <span>{t('nav.kitchenPortal')}</span>
+              <span>{t('nav.kitchen_dashboard')}</span>
+              {pendingOrdersCount > 0 && (
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#A45B3D] text-[10px] font-bold text-white">
+                  {pendingOrdersCount}
+                </span>
+              )}
             </button>
+          )}
 
+          {isAdmin && (
             <button
-              onClick={() => setCurrentView('admin')}
-              className={`flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg transition-all duration-200 ${
+              onClick={() => onViewChange('admin')}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold transition-all ${
                 currentView === 'admin'
-                  ? 'bg-white dark:bg-slate-900 text-purple-600 dark:text-purple-400 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-[#6A2C2E] text-[#F0E5D8] shadow-sm'
+                  : 'text-[#2B1414] dark:text-[#F0E5D8]/80 hover:text-[#6A2C2E] dark:hover:text-[#D9BF77]'
               }`}
             >
               <ShieldCheck className="w-4 h-4" />
-              <span>{t('nav.adminPanel')}</span>
+              <span>{t('nav.admin_panel')}</span>
             </button>
-          </nav>
+          )}
+        </nav>
 
-          {/* Right Controls: Theme Toggle + Language Selector + Auth + Cart */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            
-            {/* JWT Token Inspector & Fetcher */}
+        {/* Right Controls */}
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          {/* Theme Switcher (Light/Dark fixed) */}
+          <button
+            onClick={onToggleTheme}
+            className="p-2 sm:p-2.5 rounded-xl bg-[#F0E5D8] dark:bg-[#2A1112] hover:bg-[#D9BF77]/40 dark:hover:bg-[#3A0B0B] text-[#6A2C2E] dark:text-[#D9BF77] border border-[#D9BF77]/60 dark:border-[#A45B3D]/40 transition-colors"
+            title={theme === 'dark' ? 'الوضع النهاري' : 'الوضع الليلي'}
+          >
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+
+          {/* Language Switcher */}
+          <div className="relative">
             <button
-              onClick={onOpenJwtModal}
-              className="p-2 sm:p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-600 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition shadow-sm flex items-center gap-1"
-              title="فاحص ومولد رموز JWT (JWT Token & Security Inspector)"
+              onClick={() => setLangMenuOpen(!langMenuOpen)}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-[#F0E5D8] dark:bg-[#2A1112] hover:bg-[#D9BF77]/40 dark:hover:bg-[#3A0B0B] text-xs sm:text-sm font-bold text-[#2B1414] dark:text-[#F0E5D8] border border-[#D9BF77]/60 dark:border-[#A45B3D]/40 transition-colors"
             >
-              <KeyRound className="w-4 h-4" />
-              <span className="hidden xl:inline text-[10px] font-mono font-bold uppercase">JWT</span>
+              <Globe className="w-4 h-4 text-[#6A2C2E] dark:text-[#D9BF77]" />
+              <span className="uppercase">{currentLang}</span>
+              <ChevronDown className="w-3.5 h-3.5 opacity-70" />
             </button>
 
-            {/* Dark / Light Mode Switcher */}
-            <button
-              onClick={onToggleTheme}
-              className="p-2 sm:p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition shadow-sm"
-              title={theme === 'dark' ? 'التحويل للوضع النهاري (White Mode)' : 'التحويل للوضع الليلي (Dark Mode)'}
-            >
-              {theme === 'dark' ? (
-                <Sun className="w-4 h-4 text-amber-400 animate-spin-slow" />
-              ) : (
-                <Moon className="w-4 h-4 text-indigo-600" />
-              )}
-            </button>
-
-            {/* Language Selector Dropdown */}
-            <div className="relative">
-              <button
-                onClick={() => setLangMenuOpen(!langMenuOpen)}
-                className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 transition shadow-sm"
-                title={t('nav.switchLanguage')}
-              >
-                <Globe className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-500" />
-                <span className="uppercase">{currentLang}</span>
-                <ChevronDown className="w-3 h-3 text-slate-400" />
-              </button>
-
-              {langMenuOpen && (
-                <div className="absolute end-0 mt-2 w-44 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-2 z-50">
-                  {languages.map((item) => (
-                    <button
-                      key={item.code}
-                      onClick={() => handleLanguageChange(item.code)}
-                      className={`w-full text-start px-3.5 py-2 text-xs flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800 transition ${
-                        currentLang === item.code ? 'font-bold text-rose-600 dark:text-rose-400 bg-rose-50/50 dark:bg-rose-950/30' : 'text-slate-700 dark:text-slate-200'
-                      }`}
-                    >
-                      <span>{item.label}</span>
-                      <span>{item.flag}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* User Profile / Login Action (Desktop) */}
-            <div className="relative hidden sm:block">
-              {currentUser ? (
-                <div>
+            {langMenuOpen && (
+              <div className="absolute end-0 mt-2 w-44 rounded-2xl bg-white dark:bg-[#220E0F] shadow-xl border border-[#D9BF77]/50 dark:border-[#A45B3D]/40 py-1.5 z-50">
+                {languages.map((l) => (
                   <button
-                    onClick={() => setUserMenuOpen(!userMenuOpen)}
-                    className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200"
+                    key={l.code}
+                    onClick={() => handleLanguageChange(l.code)}
+                    className={`w-full flex items-center gap-2.5 px-4 py-2 text-sm transition-colors ${
+                      currentLang === l.code
+                        ? 'bg-[#F0E5D8] dark:bg-[#3A0B0B] text-[#6A2C2E] dark:text-[#D9BF77] font-bold'
+                        : 'text-[#2B1414] dark:text-[#F0E5D8] hover:bg-[#FBF7F2] dark:hover:bg-[#2A1112]'
+                    }`}
                   >
-                    <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-amber-500 to-rose-500 text-white flex items-center justify-center text-[10px]">
-                      {currentUser.name.charAt(0)}
-                    </div>
-                    <span className="max-w-[100px] truncate">{currentUser.name}</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-white dark:bg-slate-900 font-mono text-slate-500 uppercase">
-                      {currentUser.role}
-                    </span>
+                    <span>{l.flag}</span>
+                    <span>{l.label}</span>
                   </button>
-
-                  {userMenuOpen && (
-                    <div className="absolute end-0 mt-2 w-48 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-2 z-50 space-y-1 text-xs">
-                      <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800">
-                        <p className="font-bold text-slate-900 dark:text-white truncate">{currentUser.name}</p>
-                        <p className="text-[11px] text-slate-400 truncate">{currentUser.email}</p>
-                      </div>
-                      <button
-                        onClick={() => {
-                          setUserMenuOpen(false)
-                          onLogout()
-                        }}
-                        className="w-full text-start px-3 py-2 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl font-bold flex items-center gap-2 transition"
-                      >
-                        <LogOut className="w-4 h-4" />
-                        <span>{t('nav.logout')}</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <button
-                  onClick={onOpenAuthModal}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold transition"
-                >
-                  <Lock className="w-3.5 h-3.5 text-slate-400" />
-                  <span>{t('nav.login')}</span>
-                </button>
-              )}
-            </div>
-
-            {/* Cart Button with Live Badge */}
-            <button
-              onClick={onOpenCart}
-              className="relative flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs sm:text-sm shadow-md shadow-rose-600/25 active:scale-95 transition-all"
-            >
-              <ShoppingBag className="w-4 h-4" />
-              <span className="hidden md:inline">{t('nav.cart')}</span>
-              {cartItemCount > 0 && (
-                <span className="flex items-center justify-center min-w-[18px] sm:min-w-[20px] h-4 sm:h-5 px-1 rounded-full bg-white text-rose-600 text-[10px] sm:text-[11px] font-black shadow-sm">
-                  {cartItemCount}
-                </span>
-              )}
-              {cartTotal > 0 && (
-                <span className="hidden sm:inline ps-1 border-s border-rose-400 font-bold text-xs">
-                  {cartTotal} ₺
-                </span>
-              )}
-            </button>
-
+                ))}
+              </div>
+            )}
           </div>
 
+          {/* Auth / User Account */}
+          {currentUser ? (
+            <div className="relative">
+              <button
+                onClick={() => setUserMenuOpen(!userMenuOpen)}
+                className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F0E5D8] dark:bg-[#2A1112] border border-[#D9BF77]/60 dark:border-[#A45B3D]/40 text-xs sm:text-sm font-bold text-[#2B1414] dark:text-[#F0E5D8]"
+              >
+                <UserIcon className="w-4 h-4 text-[#6A2C2E] dark:text-[#D9BF77]" />
+                <span className="hidden sm:inline max-w-[110px] truncate">{currentUser.name}</span>
+                <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+              </button>
+
+              {userMenuOpen && (
+                <div className="absolute end-0 mt-2 w-52 rounded-2xl bg-white dark:bg-[#220E0F] shadow-xl border border-[#D9BF77]/50 dark:border-[#A45B3D]/40 p-2 z-50 space-y-1">
+                  <div className="px-3 py-2 border-b border-[#D9BF77]/30">
+                    <div className="text-xs font-extrabold text-[#2B1414] dark:text-[#F5EDE4] truncate">{currentUser.name}</div>
+                    <div className="text-[10px] text-[#6A2C2E] dark:text-[#D9BF77] uppercase font-bold">{currentUser.role}</div>
+                  </div>
+                  <button
+                    onClick={() => { onViewChange('my_orders'); setUserMenuOpen(false) }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-[#2B1414] dark:text-[#F0E5D8] hover:bg-[#F0E5D8] dark:hover:bg-[#3A0B0B]"
+                  >
+                    <Package className="w-4 h-4 text-[#A45B3D]" />
+                    <span>طلباتي وتتبع الطلبات</span>
+                  </button>
+                  <button
+                    onClick={() => { onViewChange('profile'); setUserMenuOpen(false) }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-[#2B1414] dark:text-[#F0E5D8] hover:bg-[#F0E5D8] dark:hover:bg-[#3A0B0B]"
+                  >
+                    <UserIcon className="w-4 h-4 text-[#A45B3D]" />
+                    <span>ملفي الشخصي</span>
+                  </button>
+                  <button
+                    onClick={() => { onLogout(); setUserMenuOpen(false) }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>تسجيل الخروج</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <button
+              onClick={onOpenAuthModal}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F0E5D8] hover:bg-[#D9BF77]/50 dark:bg-[#2A1112] dark:hover:bg-[#3A0B0B] text-[#6A2C2E] dark:text-[#D9BF77] border border-[#6A2C2E]/30 dark:border-[#D9BF77]/40 text-xs sm:text-sm font-extrabold transition"
+            >
+              <Lock className="w-4 h-4" />
+              <span>دخول</span>
+            </button>
+          )}
+
+          {/* Cart Button */}
+          <button
+            onClick={onOpenCart}
+            className="relative flex items-center gap-2 px-3.5 py-2 sm:py-2.5 rounded-xl bg-[#6A2C2E] hover:bg-[#3A0B0B] text-[#F0E5D8] font-bold text-xs sm:text-sm shadow-md transition-all"
+          >
+            <ShoppingBag className="w-4 h-4" />
+            <span className="hidden sm:inline">{t('nav.cart')}</span>
+            {cartCount > 0 && (
+              <span className="px-1.5 py-0.5 text-[11px] font-black rounded-full bg-[#D9BF77] text-[#3A0B0B]">
+                {cartCount}
+              </span>
+            )}
+          </button>
         </div>
-      </header>
-
-      {/* MOBILE BOTTOM NAVIGATION BAR (Fixed at bottom on phones for supreme UX!) */}
-      <nav className="lg:hidden fixed bottom-0 start-0 end-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex items-center justify-around shadow-2xl">
-        <button
-          onClick={() => setCurrentView('marketplace')}
-          className={`flex flex-col items-center gap-0.5 py-1 px-3 rounded-xl transition ${
-            currentView === 'marketplace' || currentView === 'portfolio'
-              ? 'text-rose-600 dark:text-rose-400 font-black'
-              : 'text-slate-500 dark:text-slate-400 font-medium'
-          }`}
-        >
-          <Store className="w-5 h-5" />
-          <span className="text-[10px]">{t('nav.explore')}</span>
-        </button>
-
-        <button
-          onClick={() => setCurrentView('kitchen')}
-          className={`flex flex-col items-center gap-0.5 py-1 px-3 rounded-xl transition ${
-            currentView === 'kitchen'
-              ? 'text-emerald-600 dark:text-emerald-400 font-black'
-              : 'text-slate-500 dark:text-slate-400 font-medium'
-          }`}
-        >
-          <ChefHat className="w-5 h-5" />
-          <span className="text-[10px]">{t('nav.kitchenPortal')}</span>
-        </button>
-
-        <button
-          onClick={() => setCurrentView('admin')}
-          className={`flex flex-col items-center gap-0.5 py-1 px-3 rounded-xl transition ${
-            currentView === 'admin'
-              ? 'text-purple-600 dark:text-purple-400 font-black'
-              : 'text-slate-500 dark:text-slate-400 font-medium'
-          }`}
-        >
-          <ShieldCheck className="w-5 h-5" />
-          <span className="text-[10px]">{t('nav.adminPanel')}</span>
-        </button>
-
-        <button
-          onClick={currentUser ? onLogout : onOpenAuthModal}
-          className="flex flex-col items-center gap-0.5 py-1 px-3 rounded-xl text-slate-500 dark:text-slate-400 font-medium transition"
-        >
-          <UserIcon className="w-5 h-5" />
-          <span className="text-[10px]">{currentUser ? 'خروج' : 'دخول'}</span>
-        </button>
-      </nav>
-    </>
+      </div>
+    </header>
   )
 }

@@ -62,11 +62,11 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     <div className="space-y-12 pb-20">
       
       {/* Hero Section */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-600 via-rose-600 to-orange-600 text-white p-8 sm:p-14 shadow-2xl shadow-rose-950/20">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.2),transparent_60%)] pointer-events-none" />
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#3A0B0B] via-[#6A2C2E] to-[#A45B3D] text-[#F0E5D8] p-8 sm:p-14 shadow-2xl shadow-[#3A0B0B]/30">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(217,191,119,0.22),transparent_60%)] pointer-events-none" />
         <div className="relative z-10 max-w-3xl space-y-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-white text-xs font-bold tracking-wide border border-white/20">
-            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md text-[#F0E5D8] text-xs font-bold tracking-wide border border-[#D9BF77]/40">
+            <Sparkles className="w-3.5 h-3.5 text-[#D9BF77]" />
             <span>{t('hero.badge')}</span>
           </div>
 
@@ -74,7 +74,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
             {t('hero.title')}
           </h1>
 
-          <p className="text-sm sm:text-lg text-rose-100 font-medium leading-relaxed max-w-2xl">
+          <p className="text-sm sm:text-lg text-[#F0E5D8]/90 font-medium leading-relaxed max-w-2xl">
             {t('hero.subtitle')}
           </p>
 
@@ -84,11 +84,11 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => setSearchQuery(e.target.value.replace(/[<>]/g, ''))}
                 placeholder={t('hero.searchPlaceholder')}
-                className="w-full py-4 ps-12 pe-4 rounded-2xl bg-white text-slate-800 placeholder-slate-400 font-medium text-sm sm:text-base shadow-xl focus:outline-none focus:ring-4 focus:ring-amber-300/50 transition"
+                className="w-full py-4 ps-12 pe-4 rounded-2xl bg-[#FBF7F2] text-[#2B1414] placeholder-[#6A2C2E]/60 font-medium text-sm sm:text-base shadow-xl focus:outline-none focus:ring-4 focus:ring-[#D9BF77]/60 transition"
               />
-              <Search className="w-5 h-5 text-slate-400 absolute start-4 pointer-events-none" />
+              <Search className="w-5 h-5 text-[#6A2C2E] absolute start-4 pointer-events-none" />
             </div>
           </div>
         </div>
@@ -105,8 +105,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
               onClick={() => setActiveFilter(tab.id as typeof activeFilter)}
               className={`flex items-center gap-2 px-5 py-3 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all duration-200 ${
                 isActive
-                  ? 'bg-rose-600 text-white shadow-lg shadow-rose-600/30 scale-102'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300 hover:bg-slate-50'
+                  ? 'bg-[#6A2C2E] text-[#F0E5D8] shadow-lg shadow-[#6A2C2E]/30 scale-102'
+                  : 'bg-white dark:bg-[#220E0F] border border-[#D9BF77]/50 dark:border-[#A45B3D]/40 text-[#2B1414] dark:text-[#F0E5D8] hover:border-[#6A2C2E] hover:bg-[#F0E5D8]/50'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -145,13 +145,19 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/20" />
                   
-                  {/* Verified Badge */}
-                  {kitchen.isVerified && (
-                    <div className="absolute top-3 end-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/95 text-white text-[11px] font-bold shadow-md backdrop-blur-sm">
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>{t('portfolio.verifiedKitchen')}</span>
-                    </div>
-                  )}
+                  {/* Availability / Verified Badge */}
+                  <div className="absolute top-3 end-3 flex flex-col items-end gap-1.5">
+                    {!kitchen.isAvailable ? (
+                      <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-red-600/95 text-white text-[11px] font-bold shadow-md">
+                        <span>غير متاح حالياً</span>
+                      </div>
+                    ) : kitchen.isVerified ? (
+                      <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600/95 text-white text-[11px] font-bold shadow-md backdrop-blur-sm">
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>{t('portfolio.verifiedKitchen')}</span>
+                      </div>
+                    ) : null}
+                  </div>
 
                   {/* Rating Tag */}
                   <div className="absolute bottom-3 start-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white/95 dark:bg-slate-900/95 text-slate-900 dark:text-white text-xs font-extrabold shadow-md backdrop-blur-md">
@@ -291,11 +297,16 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                   </div>
 
                   <button
-                    onClick={() => kitchen && onAddToCart(item, kitchen)}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-md shadow-rose-600/20 active:scale-95 transition"
+                    disabled={!kitchen || !kitchen.isAvailable}
+                    onClick={() => kitchen && kitchen.isAvailable && onAddToCart(item, kitchen)}
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold shadow-md transition ${
+                      kitchen && kitchen.isAvailable
+                        ? 'bg-[#6A2C2E] hover:bg-[#3A0B0B] text-[#F0E5D8] active:scale-95'
+                        : 'bg-slate-200 dark:bg-slate-800 text-slate-500 cursor-not-allowed'
+                    }`}
                   >
                     <ShoppingBag className="w-3.5 h-3.5" />
-                    <span>{t('menu.addToCart')}</span>
+                    <span>{kitchen?.isAvailable ? t('menu.addToCart') : 'المطبخ غير متاح'}</span>
                   </button>
                 </div>
               </div>

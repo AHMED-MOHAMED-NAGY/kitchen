@@ -20,7 +20,8 @@ interface AdminPanelViewProps {
   orders: MasterOrder[]
   currentUser: User | null
   onOpenAuthModal: () => void
-  onToggleKitchenVerification: (kitchenId: string) => void
+  onApproveKitchen: (kitchenId: string) => Promise<void>
+  onRejectKitchen: (kitchenId: string) => Promise<void>
   onToggleKitchenActive: (kitchenId: string) => void
 }
 
@@ -29,7 +30,8 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   orders,
   currentUser,
   onOpenAuthModal,
-  onToggleKitchenVerification,
+  onApproveKitchen,
+  onRejectKitchen,
   onToggleKitchenActive,
 }) => {
   const { t, i18n } = useTranslation()
@@ -232,38 +234,48 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                     ⭐ {k.rating} ({k.reviewCount})
                   </td>
                   <td className="py-4 px-4">
-                    {k.isVerified ? (
+                    {k.approvalStatus === 'Approved' ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        موثق
+                        معتمد ومقبول
+                      </span>
+                    ) : k.approvalStatus === 'Rejected' ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 text-[11px] font-bold">
+                        مرفوض
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">
-                        غير موثق
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
+                        بانتظار موافقة الإدارة
                       </span>
                     )}
                   </td>
                   <td className="py-4 px-4">
-                    {k.isActive ? (
-                      <span className="text-emerald-600 font-bold">نشط</span>
+                    {k.isAvailable ? (
+                      <span className="text-emerald-600 font-bold">متاح</span>
                     ) : (
-                      <span className="text-rose-600 font-bold">موقوف مؤقتاً</span>
+                      <span className="text-rose-600 font-bold">غير متاح</span>
                     )}
                   </td>
                   <td className="py-4 px-4 text-end space-x-2 rtl:space-x-reverse">
-                    <button
-                      onClick={() => onToggleKitchenVerification(k.id)}
-                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold transition"
-                    >
-                      {k.isVerified ? 'إلغاء التوثيق' : 'توثيق المطبخ'}
-                    </button>
+                    {k.approvalStatus !== 'Approved' && (
+                      <button
+                        onClick={() => onApproveKitchen(k.id)}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition"
+                      >
+                        قبول المطبخ
+                      </button>
+                    )}
+                    {k.approvalStatus !== 'Rejected' && (
+                      <button
+                        onClick={() => onRejectKitchen(k.id)}
+                        className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 font-bold transition"
+                      >
+                        رفض
+                      </button>
+                    )}
                     <button
                       onClick={() => onToggleKitchenActive(k.id)}
-                      className={`px-3 py-1.5 rounded-lg font-bold transition ${
-                        k.isActive
-                          ? 'bg-rose-50 text-rose-600 hover:bg-rose-100'
-                          : 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100'
-                      }`}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold transition"
                     >
                       {k.isActive ? 'تعليق' : 'تنشيط'}
                     </button>

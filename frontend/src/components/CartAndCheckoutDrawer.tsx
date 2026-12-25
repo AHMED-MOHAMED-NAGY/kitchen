@@ -1,42 +1,44 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { 
-  X, 
-  Trash2, 
-  Plus, 
-  Minus, 
-  Bike, 
-  Store, 
-  CreditCard, 
-  Banknote, 
-  Calendar, 
-  Repeat, 
-  Sparkles, 
-  Upload, 
-  CheckCircle2, 
+import {
+  X,
+  Trash2,
+  Plus,
+  Minus,
+  Store,
+  Calendar,
+  Repeat,
+  CheckCircle2,
   MessageCircle,
-  AlertCircle
+  AlertTriangle,
+  Lock,
 } from 'lucide-react'
 import confetti from 'canvas-confetti'
-import type { 
-  CartItem, 
-  KitchenProfile, 
-  OrderType, 
-  PaymentMethod, 
-  MasterOrder, 
-  SubOrder,
-  SupportedLanguage 
+import type {
+  CartItem,
+  KitchenProfile,
+  OrderType,
+  PaymentMethod,
+  MasterOrder,
+  SupportedLanguage,
+  User,
+  WhatsAppNotificationLog,
 } from '../types'
 import { kitchenAudio } from '../lib/audioAlarm'
+import { createOrderInDb } from '../services/api'
+import { validatePhone, validateSafeText } from '../lib/security'
 
 interface CartAndCheckoutDrawerProps {
   isOpen: boolean
   onClose: () => void
   cartItems: CartItem[]
   kitchens: KitchenProfile[]
+  currentUser: User | null
+  onOpenAuthModal: () => void
   onUpdateQuantity: (itemId: string, change: number) => void
   onRemoveItem: (itemId: string) => void
   onOrderPlaced: (newOrder: MasterOrder) => void
+  onGoToMyOrders: () => void
 }
 
 export const CartAndCheckoutDrawer: React.FC<CartAndCheckoutDrawerProps> = ({
@@ -44,561 +46,428 @@ export const CartAndCheckoutDrawer: React.FC<CartAndCheckoutDrawerProps> = ({
   onClose,
   cartItems,
   kitchens,
+  currentUser,
+  onOpenAuthModal,
   onUpdateQuantity,
   onRemoveItem,
   onOrderPlaced,
+  onGoToMyOrders,
 }) => {
-  const { t, i18n } = useTranslation()
+  const { i18n } = useTranslation()
   const currentLang = (i18n.language || 'ar') as SupportedLanguage
 
   const [step, setStep] = useState<'cart' | 'checkout' | 'success'>('cart')
   const [orderType, setOrderType] = useState<OrderType>('IMMEDIATE')
-  const [scheduledDate, setScheduledDate] = useState('2026-10-12T13:00')
-  const [recurringDays, setRecurringDays] = useState('Every Monday & Thursday at 1:00 PM')
-  
-  // Checkout form state
-  const [customerName, setCustomerName] = useState('أحمد العلي')
-  const [customerPhone, setCustomerPhone] = useState('+90 553 444 8899')
-  const [deliveryAddress, setDeliveryAddress] = useState('İstanbul, Başakşehir 4. Etap No: 18 D:6')
+  const [scheduledDate, setScheduledDate] = useState('2026-12-20T13:00')
+  const [recurringDays, setRecurringDays] = useState('كل إثنين وخميس الساعة 1:00 ظهراً')
+
+  const [customerName, setCustomerName] = useState(currentUser?.name || '')
+  const [customerPhone, setCustomerPhone] = useState(currentUser?.phone || '')
+  const [deliveryAddress, setDeliveryAddress] = useState(currentUser?.deliveryAddress || '')
   const [deliveryNotes, setDeliveryNotes] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('IBAN_TRANSFER')
-  const [receiptUploaded, setReceiptUploaded] = useState(false)
-  const [createdOrderNumber, setCreatedOrderNumber] = useState('')
+  const [paymentOption, setPaymentOption] = useState<'Deposit' | 'FullAmount'>('Deposit')
+  const [error, setError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [createdOrder, setCreatedOrder] = useState<MasterOrder | null>(null)
+  const [waNotification, setWaNotification] = useState<WhatsAppNotificationLog | null>(null)
+
+  useEffect(() => {
+    if (currentUser) {
+      setCustomerName((prev) => prev || currentUser.name)
+      setCustomerPhone((prev) => prev || currentUser.phone)
+      setDeliveryAddress((prev) => prev || currentUser.deliveryAddress || '')
+    }
+  }, [currentUser])
 
   if (!isOpen) return null
 
-  // Group cart items by kitchen ID
-  const groupedByKitchen = cartItems.reduce((acc, item) => {
-    if (!acc[item.kitchenId]) {
-      acc[item.kitchenId] = []
+  // Single-kitchen cart (structured cleanly to scale later)
+  const activeKitchenId = cartItems[0]?.kitchenId
+  const activeKitchen = kitchens.find((k) => k.id === activeKitchenId)
+
+  const subtotal = cartItems.reduce(
+    (sum, item) => sum + (item.menuItem.discountPrice || item.menuItem.price) * item.quantity,
+    0
+  )
+  const deliveryFee = activeKitchen?.deliverySettings.deliveryFee || 0
+  const grandTotal = subtotal + deliveryFee
+  const depositPct = activeKitchen?.depositPercentage || 30
+  const depositAmount = Math.round(grandTotal * (depositPct / 100) * 100) / 100
+
+  const handlePlaceOrder = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError(null)
+
+    if (!currentUser) {
+      onOpenAuthModal()
+      return
     }
-    acc[item.kitchenId].push(item)
-    return acc
-  }, {} as Record<string, CartItem[]>)
+    if (!activeKitchen) return setError('لا يوجد مطبخ محدد في السلة.')
+    if (!activeKitchen.isAvailable) return setError('هذا المطبخ غير متاح حالياً لاستقبال الطلبات.')
 
-  const kitchenIds = Object.keys(groupedByKitchen)
-  const isMultiKitchen = kitchenIds.length > 1
+    const nameErr = validateSafeText(customerName, 'الاسم', 2, 150)
+    if (nameErr) return setError(nameErr)
+    const phoneErr = validatePhone(customerPhone)
+    if (phoneErr) return setError(phoneErr)
+    const addrErr = validateSafeText(deliveryAddress, 'عنوان التوصيل', 5, 500)
+    if (addrErr) return setError(addrErr)
+    const notesErr = validateSafeText(deliveryNotes, 'ملاحظات التوصيل', 0, 500)
+    if (notesErr) return setError(notesErr)
 
-  // Compute Subtotals and Delivery
-  let subtotalAll = 0
-  let totalDeliveryFees = 0
+    setSubmitting(true)
+    try {
+      const apiOrderType =
+        orderType === 'SCHEDULED_PREORDER'
+          ? 'ScheduledPreorder'
+          : orderType === 'RECURRING_PREORDER'
+          ? 'RecurringPreorder'
+          : 'Immediate'
 
-  kitchenIds.forEach((kId) => {
-    const kItems = groupedByKitchen[kId]
-    const kSub = kItems.reduce((sum, item) => sum + (item.menuItem.discountPrice || item.menuItem.price) * item.quantity, 0)
-    subtotalAll += kSub
-    const kitchen = kitchens.find((k) => k.id === kId)
-    if (kitchen) {
-      totalDeliveryFees += kitchen.deliverySettings.deliveryFee
-    }
-  })
+      const apiPayMethod =
+        paymentMethod === 'CASH_ON_DELIVERY'
+          ? 'CashOnDelivery'
+          : paymentMethod === 'CREDIT_CARD_IYZICO'
+          ? 'CreditCardIyzico'
+          : 'IbanTransfer'
 
-  const grandTotal = subtotalAll + totalDeliveryFees
-
-  const handlePlaceOrder = () => {
-    const orderNum = `KT-${Math.floor(100000 + Math.random() * 900000)}`
-    setCreatedOrderNumber(orderNum)
-
-    const subOrders: SubOrder[] = kitchenIds.map((kId) => {
-      const kItems = groupedByKitchen[kId]
-      const kSub = kItems.reduce((sum, item) => sum + (item.menuItem.discountPrice || item.menuItem.price) * item.quantity, 0)
-      const kitchen = kitchens.find((k) => k.id === kId)
-      const fee = kitchen?.deliverySettings.deliveryFee || 0
-
-      return {
-        id: `so-${Date.now()}-${kId}`,
-        kitchenId: kId,
-        kitchenName: kitchen?.businessName[currentLang] || 'Kitchen',
-        items: kItems,
-        orderType,
+      const { order, whatsAppNotification } = await createOrderInDb({
+        kitchenId: activeKitchen.id,
+        kitchenName: activeKitchen.businessName[currentLang] || activeKitchen.businessName.ar,
+        customerName,
+        customerPhone,
+        customerWhatsApp: currentUser.whatsAppNumber || customerPhone,
+        deliveryAddress,
+        deliveryNotes,
+        orderType: apiOrderType,
         scheduledDateTime: orderType === 'SCHEDULED_PREORDER' ? scheduledDate : undefined,
         recurringScheduleText: orderType === 'RECURRING_PREORDER' ? recurringDays : undefined,
-        status: 'PENDING',
-        subtotal: kSub,
-        deliveryFee: fee,
-        total: kSub + fee,
-      }
-    })
+        paymentMethod: apiPayMethod,
+        paymentOption,
+        items: cartItems.map((ci) => ({
+          menuItemId: ci.menuItem.id,
+          itemName: ci.menuItem.name[currentLang] || ci.menuItem.name.ar,
+          quantity: ci.quantity,
+          specialInstructions: ci.specialInstructions || '',
+        })),
+      })
 
-    const masterOrder: MasterOrder = {
-      id: `mo-${Date.now()}`,
-      orderNumber: orderNum,
-      customerId: 'usr-customer-1',
-      customerName,
-      customerPhone,
-      deliveryAddress,
-      deliveryNotes,
-      subOrders,
-      paymentMethod,
-      paymentStatus: paymentMethod === 'CREDIT_CARD_IYZICO' ? 'PAID' : 'PENDING',
-      paymentReceiptUrl: receiptUploaded ? 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?w=400' : undefined,
-      grandTotal,
-      createdAt: new Date().toISOString(),
+      setCreatedOrder(order)
+      setWaNotification(whatsAppNotification || null)
+      onOrderPlaced(order)
+      kitchenAudio.playSuccessPing()
+      confetti({ particleCount: 70, spread: 60, origin: { y: 0.7 } })
+      setStep('success')
+    } catch (err: any) {
+      setError(err?.message || 'فشل إرسال الطلب. تأكد من اتصالك بالخادم وتسجيل دخولك.')
+    } finally {
+      setSubmitting(false)
     }
-
-    onOrderPlaced(masterOrder)
-    kitchenAudio.playSuccessPing()
-    confetti({
-      particleCount: 80,
-      spread: 70,
-      origin: { y: 0.6 },
-    })
-    setStep('success')
   }
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-black/60 backdrop-blur-sm flex justify-end transition-opacity">
-      <div className="w-full max-w-xl bg-white dark:bg-slate-900 h-full shadow-2xl flex flex-col justify-between overflow-hidden">
-        
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
+      <div className="w-full max-w-lg bg-[#FBF7F2] dark:bg-[#1E0C0D] h-full flex flex-col shadow-2xl border-s border-[#D9BF77]/40">
         {/* Header */}
-        <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-              {step === 'cart' && t('cart.title')}
-              {step === 'checkout' && t('checkout.title')}
-              {step === 'success' && t('checkout.orderSuccess')}
+        <div className="p-5 border-b border-[#D9BF77]/30 flex items-center justify-between">
+          <div>
+            <h2 className="font-black text-lg text-[#2B1414] dark:text-[#F5EDE4]">
+              {step === 'cart' ? 'سلة الطلب (مطبخ واحد)' : step === 'checkout' ? 'إرسال الطلب للمطبخ' : 'تم إرسال الطلب بنجاح'}
             </h2>
-            {cartItems.length > 0 && step === 'cart' && (
-              <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 text-xs font-bold">
-                {cartItems.reduce((acc, i) => acc + i.quantity, 0)}
-              </span>
+            {activeKitchen && step !== 'success' && (
+              <p className="text-xs text-[#6A2C2E] dark:text-[#D9BF77] font-bold flex items-center gap-1 mt-0.5">
+                <Store className="w-3.5 h-3.5" />
+                <span>{activeKitchen.businessName[currentLang]}</span>
+              </p>
             )}
           </div>
           <button
-            onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+            onClick={() => { setStep('cart'); onClose() }}
+            className="p-2 rounded-xl hover:bg-[#F0E5D8] dark:hover:bg-[#3A0B0B] text-[#6A2C2E] dark:text-[#D9BF77]"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Body Content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          
-          {/* STEP 1: CART LIST */}
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {error && (
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs font-bold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
           {step === 'cart' && (
             <>
               {cartItems.length === 0 ? (
-                <div className="text-center py-16 space-y-3">
-                  <div className="w-16 h-16 rounded-3xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mx-auto text-slate-400">
-                    <Sparkles className="w-8 h-8" />
-                  </div>
-                  <p className="text-sm font-medium text-slate-500">
-                    {t('cart.empty')}
-                  </p>
+                <div className="py-16 text-center text-sm text-[#6A2C2E]/70 dark:text-[#D9BF77]/70">
+                  سلة التسوق فارغة. اختر أطباقك من مطبخ واحد متاح.
                 </div>
               ) : (
-                <div className="space-y-6">
-                  {/* Multi-kitchen announcement pill */}
-                  {isMultiKitchen && (
-                    <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 flex items-start gap-3">
-                      <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                      <p className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed font-medium">
-                        {t('cart.multiKitchenNotice')}
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Fulfillment Type Selector (Immediate / Preorder / Recurring) */}
-                  <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                      {t('cart.orderTypeSelect')}
-                    </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      <button
-                        onClick={() => setOrderType('IMMEDIATE')}
-                        className={`p-3 rounded-2xl text-xs font-bold border transition text-center flex flex-col items-center gap-1.5 ${
-                          orderType === 'IMMEDIATE'
-                            ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-500 text-rose-600 dark:text-rose-400 shadow-sm'
-                            : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        <Bike className="w-4 h-4" />
-                        <span>{t('cart.immediate')}</span>
-                      </button>
-
-                      <button
-                        onClick={() => setOrderType('SCHEDULED_PREORDER')}
-                        className={`p-3 rounded-2xl text-xs font-bold border transition text-center flex flex-col items-center gap-1.5 ${
-                          orderType === 'SCHEDULED_PREORDER'
-                            ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-500 text-rose-600 dark:text-rose-400 shadow-sm'
-                            : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        <Calendar className="w-4 h-4" />
-                        <span>{t('cart.scheduled')}</span>
-                      </button>
-
-                      <button
-                        onClick={() => setOrderType('RECURRING_PREORDER')}
-                        className={`p-3 rounded-2xl text-xs font-bold border transition text-center flex flex-col items-center gap-1.5 ${
-                          orderType === 'RECURRING_PREORDER'
-                            ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-500 text-rose-600 dark:text-rose-400 shadow-sm'
-                            : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        <Repeat className="w-4 h-4" />
-                        <span>{t('cart.recurring')}</span>
-                      </button>
-                    </div>
-
-                    {orderType === 'SCHEDULED_PREORDER' && (
-                      <div className="pt-2">
-                        <label className="text-[11px] font-semibold text-slate-500 block mb-1">
-                          {t('cart.scheduleDatePrompt')}
-                        </label>
-                        <input
-                          type="datetime-local"
-                          value={scheduledDate}
-                          onChange={(e) => setScheduledDate(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-bold"
-                        />
+                <div className="space-y-3">
+                  {cartItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-3.5 rounded-2xl bg-white dark:bg-[#2A1112] border border-[#D9BF77]/40 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-sm text-[#2B1414] dark:text-[#F5EDE4] truncate">
+                          {item.menuItem.name[currentLang]}
+                        </div>
+                        <div className="text-xs font-bold text-[#A45B3D]">
+                          {(item.menuItem.discountPrice || item.menuItem.price) * item.quantity} ₺
+                        </div>
                       </div>
-                    )}
 
-                    {orderType === 'RECURRING_PREORDER' && (
-                      <div className="pt-2">
-                        <label className="text-[11px] font-semibold text-slate-500 block mb-1">
-                          {t('cart.recurringPrompt')}
-                        </label>
-                        <input
-                          type="text"
-                          value={recurringDays}
-                          onChange={(e) => setRecurringDays(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-bold"
-                        />
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => onUpdateQuantity(item.id, -1)}
+                          className="p-1.5 rounded-lg bg-[#F0E5D8] dark:bg-[#3A0B0B] text-[#6A2C2E] dark:text-[#D9BF77]"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="w-6 text-center text-xs font-black">{item.quantity}</span>
+                        <button
+                          onClick={() => onUpdateQuantity(item.id, 1)}
+                          className="p-1.5 rounded-lg bg-[#F0E5D8] dark:bg-[#3A0B0B] text-[#6A2C2E] dark:text-[#D9BF77]"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => onRemoveItem(item.id)}
+                          className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                    )}
+                    </div>
+                  ))}
+
+                  <div className="p-4 rounded-2xl bg-[#F0E5D8]/70 dark:bg-[#2A1112] border border-[#D9BF77]/50 text-xs space-y-1.5">
+                    <div className="flex justify-between">
+                      <span>المجموع الفرعي</span>
+                      <span className="font-bold">{subtotal} ₺</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>رسوم التوصيل</span>
+                      <span className="font-bold">{deliveryFee} ₺</span>
+                    </div>
+                    <div className="flex justify-between text-sm font-black text-[#6A2C2E] dark:text-[#D9BF77] pt-2 border-t border-[#D9BF77]/40">
+                      <span>الإجمالي</span>
+                      <span>{grandTotal} ₺</span>
+                    </div>
+                    <p className="text-[11px] text-[#6A2C2E]/80 dark:text-[#D9BF77]/80 pt-1">
+                      ℹ️ بعد موافقة المطبخ على طلبك، ستتمكن من تأكيده بدفع العربون ({depositAmount} ₺) أو المبلغ الكامل.
+                    </p>
                   </div>
-
-                  {/* Items Grouped per Kitchen */}
-                  {kitchenIds.map((kId) => {
-                    const kitchen = kitchens.find((k) => k.id === kId)
-                    const items = groupedByKitchen[kId]
-
-                    return (
-                      <div
-                        key={kId}
-                        className="rounded-3xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50/60 dark:bg-slate-800/40 p-4 space-y-4"
-                      >
-                        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2.5">
-                          <div className="flex items-center gap-2">
-                            <Store className="w-4 h-4 text-rose-500" />
-                            <span className="font-bold text-xs text-slate-900 dark:text-white">
-                              {kitchen?.businessName[currentLang]}
-                            </span>
-                          </div>
-                          <span className="text-[11px] font-semibold text-slate-500">
-                            + {kitchen?.deliverySettings.deliveryFee} ₺ {t('kitchenCard.deliveryFee')}
-                          </span>
-                        </div>
-
-                        <div className="space-y-3">
-                          {items.map((item) => (
-                            <div key={item.id} className="flex items-center justify-between gap-3 text-xs">
-                              <div className="flex items-center gap-3">
-                                <img
-                                  src={item.menuItem.imageUrl}
-                                  alt={item.menuItem.name[currentLang]}
-                                  className="w-12 h-12 rounded-xl object-cover"
-                                />
-                                <div>
-                                  <h4 className="font-bold text-slate-900 dark:text-white">
-                                    {item.menuItem.name[currentLang]}
-                                  </h4>
-                                  <span className="text-slate-500 font-medium">
-                                    {item.menuItem.discountPrice || item.menuItem.price} ₺
-                                  </span>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-2">
-                                <div className="flex items-center gap-1.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 p-1">
-                                  <button
-                                    onClick={() => onUpdateQuantity(item.id, -1)}
-                                    className="p-1 hover:text-rose-600 transition"
-                                  >
-                                    <Minus className="w-3 h-3" />
-                                  </button>
-                                  <span className="px-1.5 font-bold">{item.quantity}</span>
-                                  <button
-                                    onClick={() => onUpdateQuantity(item.id, 1)}
-                                    className="p-1 hover:text-rose-600 transition"
-                                  >
-                                    <Plus className="w-3 h-3" />
-                                  </button>
-                                </div>
-
-                                <button
-                                  onClick={() => onRemoveItem(item.id)}
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 transition"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )
-                  })}
                 </div>
               )}
             </>
           )}
 
-          {/* STEP 2: CHECKOUT FORM & PAYMENT SELECTION */}
           {step === 'checkout' && (
-            <div className="space-y-6">
-              {/* Delivery Details */}
-              <div className="space-y-4">
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                  {t('checkout.customerInfo')}
-                </h3>
-                
-                <div className="space-y-3">
-                  <div>
-                    <label className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-                      {t('checkout.fullName')}
-                    </label>
-                    <input
-                      type="text"
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-bold"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-                      {t('checkout.phone')}
-                    </label>
-                    <input
-                      type="text"
-                      value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-bold"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-                      {t('checkout.address')}
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={deliveryAddress}
-                      onChange={(e) => setDeliveryAddress(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-bold"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-                      {t('checkout.notes')}
-                    </label>
-                    <input
-                      type="text"
-                      value={deliveryNotes}
-                      onChange={(e) => setDeliveryNotes(e.target.value)}
-                      placeholder="e.g. Please leave at front door"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs"
-                    />
-                  </div>
+            <form id="checkout-form" onSubmit={handlePlaceOrder} className="space-y-3.5">
+              {!currentUser && (
+                <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 text-xs font-bold flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5">
+                    <Lock className="w-4 h-4" />
+                    يجب تسجيل الدخول أولاً لإرسال الطلب
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenAuthModal}
+                    className="px-3 py-1.5 rounded-lg bg-[#6A2C2E] text-white"
+                  >
+                    دخول
+                  </button>
                 </div>
+              )}
+
+              {/* Order Type */}
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { id: 'IMMEDIATE', label: 'فوري', icon: <Store className="w-3.5 h-3.5" /> },
+                  { id: 'SCHEDULED_PREORDER', label: 'مجدول', icon: <Calendar className="w-3.5 h-3.5" /> },
+                  { id: 'RECURRING_PREORDER', label: 'أسبوعي', icon: <Repeat className="w-3.5 h-3.5" /> },
+                ].map((ot) => (
+                  <button
+                    key={ot.id}
+                    type="button"
+                    onClick={() => setOrderType(ot.id as OrderType)}
+                    className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 ${
+                      orderType === ot.id
+                        ? 'bg-[#6A2C2E] text-[#F0E5D8] border-[#6A2C2E]'
+                        : 'bg-white dark:bg-[#2A1112] border-[#D9BF77]/40'
+                    }`}
+                  >
+                    {ot.icon}
+                    <span>{ot.label}</span>
+                  </button>
+                ))}
               </div>
 
-              {/* Payment Methods */}
-              <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                  {t('checkout.paymentMethodTitle')}
-                </h3>
+              {orderType === 'SCHEDULED_PREORDER' && (
+                <input
+                  type="datetime-local"
+                  value={scheduledDate}
+                  onChange={(e) => setScheduledDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#2A1112] border border-[#D9BF77]/40 text-xs"
+                />
+              )}
 
-                {/* 1. IBAN Bank Wire */}
-                <div
-                  onClick={() => setPaymentMethod('IBAN_TRANSFER')}
-                  className={`p-4 rounded-2xl border cursor-pointer transition space-y-2 ${
-                    paymentMethod === 'IBAN_TRANSFER'
-                      ? 'bg-rose-50/50 dark:bg-rose-950/30 border-rose-500 shadow-sm'
-                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <Banknote className="w-5 h-5 text-rose-600" />
-                    <div>
-                      <h4 className="font-bold text-xs text-slate-900 dark:text-white">
-                        {t('checkout.iban')}
-                      </h4>
-                      <p className="text-[11px] text-slate-500">
-                        {t('checkout.ibanDesc')}
-                      </p>
-                    </div>
-                  </div>
+              {orderType === 'RECURRING_PREORDER' && (
+                <input
+                  type="text"
+                  value={recurringDays}
+                  onChange={(e) => setRecurringDays(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#2A1112] border border-[#D9BF77]/40 text-xs"
+                />
+              )}
 
-                  {paymentMethod === 'IBAN_TRANSFER' && (
-                    <div className="pt-2 ps-8">
-                      <button
-                        onClick={() => setReceiptUploaded(!receiptUploaded)}
-                        className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold border transition ${
-                          receiptUploaded
-                            ? 'bg-emerald-100 dark:bg-emerald-950 border-emerald-400 text-emerald-800 dark:text-emerald-300'
-                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>{receiptUploaded ? '✓ إشعار التحويل البنكي جاهز' : t('checkout.uploadReceipt')}</span>
-                      </button>
-                    </div>
-                  )}
+              <input
+                type="text"
+                required
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                placeholder="الاسم الكامل"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#2A1112] border border-[#D9BF77]/40 text-xs"
+              />
+              <input
+                type="tel"
+                required
+                value={customerPhone}
+                onChange={(e) => setCustomerPhone(e.target.value)}
+                placeholder="رقم الهاتف / واتساب (+905551234567)"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#2A1112] border border-[#D9BF77]/40 text-xs"
+              />
+              <input
+                type="text"
+                required
+                value={deliveryAddress}
+                onChange={(e) => setDeliveryAddress(e.target.value)}
+                placeholder="عنوان التوصيل بالتفصيل"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#2A1112] border border-[#D9BF77]/40 text-xs"
+              />
+              <textarea
+                rows={2}
+                value={deliveryNotes}
+                onChange={(e) => setDeliveryNotes(e.target.value)}
+                placeholder="ملاحظات للمطبخ أو المندوب (اختياري)"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#2A1112] border border-[#D9BF77]/40 text-xs"
+              />
+
+              <div className="space-y-2 p-3.5 rounded-2xl bg-[#F0E5D8]/60 dark:bg-[#2A1112] border border-[#D9BF77]/40">
+                <div className="text-xs font-extrabold text-[#6A2C2E] dark:text-[#D9BF77]">
+                  خيار التأكيد المفضل بعد موافقة المطبخ:
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentOption('Deposit')}
+                    className={`p-2 rounded-xl text-xs font-bold border ${
+                      paymentOption === 'Deposit'
+                        ? 'bg-[#6A2C2E] text-[#F0E5D8] border-[#6A2C2E]'
+                        : 'bg-white dark:bg-[#16090A] border-[#D9BF77]/40'
+                    }`}
+                  >
+                    عربون ({depositPct}% = {depositAmount} ₺)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentOption('FullAmount')}
+                    className={`p-2 rounded-xl text-xs font-bold border ${
+                      paymentOption === 'FullAmount'
+                        ? 'bg-[#6A2C2E] text-[#F0E5D8] border-[#6A2C2E]'
+                        : 'bg-white dark:bg-[#16090A] border-[#D9BF77]/40'
+                    }`}
+                  >
+                    المبلغ الكامل ({grandTotal} ₺)
+                  </button>
                 </div>
 
-                {/* 2. Cash on Delivery */}
-                <div
-                  onClick={() => setPaymentMethod('CASH_ON_DELIVERY')}
-                  className={`p-4 rounded-2xl border cursor-pointer transition ${
-                    paymentMethod === 'CASH_ON_DELIVERY'
-                      ? 'bg-rose-50/50 dark:bg-rose-950/30 border-rose-500 shadow-sm'
-                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
-                  }`}
+                <select
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#16090A] border border-[#D9BF77]/40 text-xs font-bold"
                 >
-                  <div className="flex items-center gap-3">
-                    <Bike className="w-5 h-5 text-emerald-600" />
-                    <div>
-                      <h4 className="font-bold text-xs text-slate-900 dark:text-white">
-                        {t('checkout.cod')}
-                      </h4>
-                      <p className="text-[11px] text-slate-500">
-                        {t('checkout.codDesc')}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Credit Card (Iyzico / PayTR 3D Secure) */}
-                <div
-                  onClick={() => setPaymentMethod('CREDIT_CARD_IYZICO')}
-                  className={`p-4 rounded-2xl border cursor-pointer transition ${
-                    paymentMethod === 'CREDIT_CARD_IYZICO'
-                      ? 'bg-rose-50/50 dark:bg-rose-950/30 border-rose-500 shadow-sm'
-                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <CreditCard className="w-5 h-5 text-purple-600" />
-                    <div>
-                      <h4 className="font-bold text-xs text-slate-900 dark:text-white">
-                        {t('checkout.card')}
-                      </h4>
-                      <p className="text-[11px] text-slate-500">
-                        {t('checkout.cardDesc')}
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                  <option value="IBAN_TRANSFER">تحويل بنكي (IBAN)</option>
+                  <option value="CREDIT_CARD_IYZICO">بطاقة بنكية (Online)</option>
+                  <option value="CASH_ON_DELIVERY">الدفع عند الاستلام (بعد العربون)</option>
+                </select>
               </div>
-            </div>
+            </form>
           )}
 
-          {/* STEP 3: ORDER SUCCESS */}
-          {step === 'success' && (
-            <div className="py-12 text-center space-y-4">
-              <div className="w-20 h-20 rounded-full bg-emerald-100 dark:bg-emerald-950/70 border-2 border-emerald-400 text-emerald-600 dark:text-emerald-300 flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-10 h-10 animate-bounce" />
-              </div>
+          {step === 'success' && createdOrder && (
+            <div className="py-8 text-center space-y-4">
+              <CheckCircle2 className="w-14 h-14 text-emerald-600 mx-auto" />
+              <h3 className="text-xl font-black text-[#2B1414] dark:text-[#F5EDE4]">
+                تم إرسال طلبك #{createdOrder.orderNumber}
+              </h3>
+              <p className="text-xs text-[#6A2C2E]/80 dark:text-[#D9BF77]/80 leading-relaxed">
+                طلبك الآن بانتظار موافقة المطبخ. فور الموافقة سيصلك إشعار واتساب لتأكيد الطلب بدفع العربون ({createdOrder.depositAmount} ₺) أو المبلغ الكامل.
+              </p>
 
-              <div className="space-y-1">
-                <h3 className="text-xl font-black text-slate-900 dark:text-white">
-                  {t('checkout.orderSuccess')}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  {t('checkout.orderNumber')} <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{createdOrderNumber}</span>
-                </p>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800 text-xs text-slate-600 dark:text-slate-300 max-w-sm mx-auto text-start space-y-2">
-                <div className="flex justify-between font-bold">
-                  <span>{t('cart.grandTotal')}:</span>
-                  <span>{grandTotal} ₺</span>
-                </div>
-                <div className="flex justify-between text-slate-500">
-                  <span>{t('checkout.paymentMethodTitle')}:</span>
-                  <span>{paymentMethod}</span>
-                </div>
-              </div>
-
-              <div className="pt-4 flex flex-col gap-2 max-w-xs mx-auto">
-                <button
-                  onClick={() => {
-                    const text = encodeURIComponent(`مرحباً، قمت بتأكيد الطلب رقم ${createdOrderNumber} عبر منصة مطبخ، بمبلغ ${grandTotal} ₺.`)
-                    window.open(`https://wa.me/905350001122?text=${text}`, '_blank')
-                  }}
-                  className="flex items-center justify-center gap-2 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition"
+              {waNotification?.whatsAppDeepLink && (
+                <a
+                  href={waNotification.whatsAppDeepLink}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
                 >
                   <MessageCircle className="w-4 h-4" />
-                  <span>تأكيد الإشعار عبر واتساب</span>
-                </button>
+                  <span>فتح إشعار واتساب المطبخ</span>
+                </a>
+              )}
 
+              <div>
                 <button
                   onClick={() => {
                     setStep('cart')
                     onClose()
+                    onGoToMyOrders()
                   }}
-                  className="py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 font-semibold text-xs transition"
+                  className="w-full py-3 rounded-xl bg-[#6A2C2E] hover:bg-[#3A0B0B] text-[#F0E5D8] text-xs font-extrabold"
                 >
-                  {t('common.close')}
+                  الانتقال إلى طلباتي وتتبع الطلب
                 </button>
               </div>
             </div>
           )}
-
         </div>
 
-        {/* Footer Actions */}
+        {/* Footer */}
         {step !== 'success' && cartItems.length > 0 && (
-          <div className="p-6 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900 space-y-4">
-            
-            <div className="space-y-1.5 text-xs">
-              <div className="flex items-center justify-between text-slate-500">
-                <span>{t('cart.subtotal')}</span>
-                <span className="font-semibold">{subtotalAll} ₺</span>
-              </div>
-              <div className="flex items-center justify-between text-slate-500">
-                <span>{t('cart.deliveryTotal')}</span>
-                <span className="font-semibold">{totalDeliveryFees} ₺</span>
-              </div>
-              <div className="flex items-center justify-between text-base font-extrabold text-slate-900 dark:text-white pt-2 border-t border-slate-200 dark:border-slate-800">
-                <span>{t('cart.grandTotal')}</span>
-                <span className="text-rose-600">{grandTotal} ₺</span>
-              </div>
-            </div>
-
+          <div className="p-5 border-t border-[#D9BF77]/30 flex gap-2">
+            {step === 'checkout' && (
+              <button
+                type="button"
+                onClick={() => setStep('cart')}
+                className="px-4 py-3 rounded-xl bg-[#F0E5D8] dark:bg-[#2A1112] text-xs font-bold"
+              >
+                رجوع
+              </button>
+            )}
             {step === 'cart' ? (
               <button
                 onClick={() => setStep('checkout')}
-                className="w-full py-4 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow-xl shadow-rose-600/25 active:scale-98 transition flex items-center justify-center gap-2"
+                className="flex-1 py-3 rounded-xl bg-[#6A2C2E] hover:bg-[#3A0B0B] text-[#F0E5D8] text-sm font-extrabold"
               >
-                <span>{t('cart.proceedCheckout')}</span>
+                المتابعة لإرسال الطلب ({grandTotal} ₺)
               </button>
             ) : (
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setStep('cart')}
-                  className="px-4 py-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 transition"
-                >
-                  رجوع للسلة
-                </button>
-                <button
-                  onClick={handlePlaceOrder}
-                  className="flex-1 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-xl shadow-emerald-600/25 active:scale-98 transition"
-                >
-                  {t('checkout.placeOrderBtn')}
-                </button>
-              </div>
+              <button
+                type="submit"
+                form="checkout-form"
+                disabled={submitting}
+                className="flex-1 py-3 rounded-xl bg-[#6A2C2E] hover:bg-[#3A0B0B] text-[#F0E5D8] text-sm font-extrabold disabled:opacity-60"
+              >
+                {submitting ? 'جاري الإرسال...' : 'إرسال الطلب للمطبخ للموافقة'}
+              </button>
             )}
-
           </div>
         )}
-
       </div>
     </div>
   )

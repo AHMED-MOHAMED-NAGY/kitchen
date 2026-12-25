@@ -26,6 +26,9 @@ interface KitchenDashboardViewProps {
   currentUser: User | null
   onOpenAuthModal: () => void
   onUpdateKitchen: (updated: KitchenProfile) => void
+  onToggleKitchenAvailability: (kitchenId: string, isAvailable: boolean) => Promise<void>
+  onApproveOrder: (orderId: string) => Promise<void>
+  onRejectOrder: (orderId: string) => Promise<void>
   onUpdateOrderStatus: (masterOrderId: string, subOrderId: string, newStatus: OrderStatus) => void
   onToggleItemAvailability: (itemId: string) => void
   onAddMenuItem: (newItem: MenuItem) => void
@@ -39,6 +42,9 @@ export const KitchenDashboardView: React.FC<KitchenDashboardViewProps> = ({
   currentUser,
   onOpenAuthModal,
   onUpdateKitchen,
+  onToggleKitchenAvailability,
+  onApproveOrder,
+  onRejectOrder,
   onUpdateOrderStatus,
   onToggleItemAvailability,
   onAddMenuItem,
@@ -196,8 +202,20 @@ export const KitchenDashboardView: React.FC<KitchenDashboardViewProps> = ({
           </div>
         </div>
 
-        {/* Tab Buttons & Alarm Controller */}
+        {/* Tab Buttons, Availability Toggle & Alarm Controller */}
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full md:w-auto">
+          <button
+            onClick={() => onToggleKitchenAvailability(kitchen.id, !kitchen.isAvailable)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold border transition ${
+              kitchen.isAvailable
+                ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-md'
+                : 'bg-red-600 hover:bg-red-700 text-white border-red-600 shadow-md'
+            }`}
+          >
+            <span className={`w-2.5 h-2.5 rounded-full ${kitchen.isAvailable ? 'bg-white animate-pulse' : 'bg-red-200'}`} />
+            <span>{kitchen.isAvailable ? 'المطبخ متاح للطلبات (مفتوح)' : 'المطبخ غير متاح (مغلق)'}</span>
+          </button>
+
           <button
             onClick={() => setAlarmSoundEnabled(!alarmSoundEnabled)}
             className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
@@ -279,8 +297,8 @@ export const KitchenDashboardView: React.FC<KitchenDashboardViewProps> = ({
                 <div
                   key={sub.id}
                   className={`p-6 rounded-3xl bg-white dark:bg-slate-900 border transition-all space-y-5 shadow-sm ${
-                    sub.status === 'PENDING'
-                      ? 'border-rose-400 ring-2 ring-rose-500/20 animate-order-alert'
+                    sub.status === 'PENDING_APPROVAL'
+                      ? 'border-[#6A2C2E] ring-2 ring-[#6A2C2E]/25 animate-order-alert'
                       : 'border-slate-200 dark:border-slate-800'
                   }`}
                 >
@@ -338,16 +356,16 @@ export const KitchenDashboardView: React.FC<KitchenDashboardViewProps> = ({
 
                   {/* Operational Action Buttons */}
                   <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-2">
-                    {sub.status === 'PENDING' && (
+                    {sub.status === 'PENDING_APPROVAL' && (
                       <>
                         <button
-                          onClick={() => handleStatusChange(master.id, sub.id, 'ACCEPTED')}
+                          onClick={() => onApproveOrder(master.id)}
                           className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition"
                         >
-                          {t('kitchenDashboard.acceptOrder')}
+                          موافقة وطلب العربون / الدفع ({master.depositAmount} ₺)
                         </button>
                         <button
-                          onClick={() => handleStatusChange(master.id, sub.id, 'CANCELLED')}
+                          onClick={() => onRejectOrder(master.id)}
                           className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-600 font-bold text-xs transition"
                         >
                           {t('kitchenDashboard.rejectOrder')}
@@ -355,10 +373,16 @@ export const KitchenDashboardView: React.FC<KitchenDashboardViewProps> = ({
                       </>
                     )}
 
-                    {sub.status === 'ACCEPTED' && (
+                    {sub.status === 'AWAITING_PAYMENT' && (
+                      <div className="w-full py-2 px-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 text-amber-800 dark:text-amber-300 text-xs font-bold text-center">
+                        ⏳ بانتظار قيام العميل بدفع العربون ({master.depositAmount} ₺) أو المبلغ الكامل لتأكيد الطلب
+                      </div>
+                    )}
+
+                    {sub.status === 'CONFIRMED' && (
                       <button
                         onClick={() => handleStatusChange(master.id, sub.id, 'PREPARING')}
-                        className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-md transition"
+                        className="w-full py-2.5 rounded-xl bg-[#6A2C2E] hover:bg-[#3A0B0B] text-white font-bold text-xs shadow-md transition"
                       >
                         {t('kitchenDashboard.markPreparing')}
                       </button>

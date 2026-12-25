@@ -15,10 +15,16 @@ namespace Kitchen.Api.Data
         public DbSet<MasterOrder> MasterOrders => Set<MasterOrder>();
         public DbSet<SubOrder> SubOrders => Set<SubOrder>();
         public DbSet<OrderItem> OrderItems => Set<OrderItem>();
+        public DbSet<Review> Reviews => Set<Review>();
+        public DbSet<WhatsAppNotificationLog> WhatsAppNotifications => Set<WhatsAppNotificationLog>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+
+            modelBuilder.Entity<User>()
+                .HasIndex(u => u.Email)
+                .IsUnique();
 
             modelBuilder.Entity<KitchenProfile>()
                 .HasIndex(k => k.Slug)

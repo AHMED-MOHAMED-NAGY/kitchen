@@ -106,6 +106,11 @@ export const KitchenPortfolioView: React.FC<KitchenPortfolioViewProps> = ({
                 <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
                   {kitchen.businessName[currentLang]}
                 </h1>
+                {!kitchen.isAvailable && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300 text-xs font-bold border border-red-300/60">
+                    غير متاح حالياً لاستقبال الطلبات
+                  </span>
+                )}
                 {kitchen.isVerified && (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-xs font-bold border border-emerald-300/50">
                     <ShieldCheck className="w-3.5 h-3.5" />
@@ -238,11 +243,16 @@ export const KitchenPortfolioView: React.FC<KitchenPortfolioViewProps> = ({
                   </div>
 
                   <button
-                    onClick={() => onAddToCart(item, kitchen)}
-                    className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-rose-600 text-white text-xs font-bold shadow-md transition active:scale-95"
+                    disabled={!kitchen.isAvailable || !item.isAvailable}
+                    onClick={() => kitchen.isAvailable && item.isAvailable && onAddToCart(item, kitchen)}
+                    className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold shadow-md transition ${
+                      kitchen.isAvailable && item.isAvailable
+                        ? 'bg-[#6A2C2E] hover:bg-[#3A0B0B] text-[#F0E5D8] active:scale-95'
+                        : 'bg-slate-200 dark:bg-slate-800 text-slate-500 cursor-not-allowed'
+                    }`}
                   >
                     <Plus className="w-4 h-4" />
-                    <span>{t('menu.addToCart')}</span>
+                    <span>{!kitchen.isAvailable ? 'المطبخ مغلق حالياً' : t('menu.addToCart')}</span>
                   </button>
                 </div>
               </div>

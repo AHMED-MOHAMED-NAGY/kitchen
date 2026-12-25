@@ -2,6 +2,8 @@ export type SupportedLanguage = 'ar' | 'en' | 'tr'
 
 export type UserRole = 'customer' | 'kitchen' | 'admin'
 
+export type KitchenApprovalStatus = 'Pending' | 'Approved' | 'Rejected'
+
 export interface LocalizedString {
   ar: string
   en: string
@@ -13,9 +15,13 @@ export interface User {
   name: string
   email: string
   phone: string
+  whatsAppNumber?: string
+  deliveryAddress?: string
   role: UserRole
   preferredLanguage: SupportedLanguage
   avatarUrl?: string
+  kitchenId?: string | null
+  kitchenApprovalStatus?: KitchenApprovalStatus | null
 }
 
 export interface IbanInfo {
@@ -62,6 +68,7 @@ export interface KitchenProfile {
   district: string
   addressDetails: string
   deliverySettings: DeliverySettings
+  depositPercentage: number
   themeConfig: KitchenThemeConfig
   workingHours: {
     [key: string]: WorkingDayHours
@@ -69,6 +76,8 @@ export interface KitchenProfile {
   rating: number
   reviewCount: number
   isVerified: boolean
+  approvalStatus: KitchenApprovalStatus
+  isAvailable: boolean
   isActive: boolean
 }
 
@@ -89,8 +98,8 @@ export interface MenuItem {
   discountPrice?: number
   imageUrl: string
   isAvailable: boolean
-  preparationLeadTimeHours?: number // For advance pre-orders
-  dietaryTags: string[] // e.g. ['halal', 'vegetarian', 'homemade', 'gluten_free']
+  preparationLeadTimeHours?: number
+  dietaryTags: string[]
 }
 
 export interface CartItem {
@@ -105,17 +114,21 @@ export interface CartItem {
 export type OrderType = 'IMMEDIATE' | 'SCHEDULED_PREORDER' | 'RECURRING_PREORDER'
 
 export type OrderStatus =
-  | 'PENDING'
-  | 'ACCEPTED'
+  | 'PENDING_APPROVAL'
+  | 'AWAITING_PAYMENT'
+  | 'CONFIRMED'
   | 'PREPARING'
   | 'READY_FOR_PICKUP'
   | 'OUT_FOR_DELIVERY'
   | 'DELIVERED'
+  | 'REJECTED'
   | 'CANCELLED'
 
 export type PaymentMethod = 'CASH_ON_DELIVERY' | 'IBAN_TRANSFER' | 'CREDIT_CARD_IYZICO'
 
-export type PaymentStatus = 'PENDING' | 'AWAITING_VERIFICATION' | 'PAID' | 'FAILED'
+export type PaymentOption = 'DEPOSIT' | 'FULL_AMOUNT'
+
+export type PaymentStatus = 'PENDING' | 'AWAITING_VERIFICATION' | 'DEPOSIT_PAID' | 'PAID' | 'FAILED'
 
 export interface SubOrder {
   id: string
@@ -138,18 +151,23 @@ export interface MasterOrder {
   customerId: string
   customerName: string
   customerPhone: string
+  customerWhatsApp?: string
   deliveryAddress: string
   deliveryNotes?: string
   subOrders: SubOrder[]
   paymentMethod: PaymentMethod
+  paymentOption: PaymentOption
   paymentStatus: PaymentStatus
   paymentReceiptUrl?: string
+  depositAmount: number
+  paidAmount: number
   grandTotal: number
   createdAt: string
 }
 
 export interface Review {
   id: string
+  orderId?: string
   kitchenId: string
   customerId: string
   customerName: string
@@ -160,13 +178,14 @@ export interface Review {
   kitchenReply?: string
 }
 
-export interface NotificationItem {
+export interface WhatsAppNotificationLog {
   id: string
-  userId: string
-  title: string
-  message: string
-  type: 'order' | 'system' | 'promotion'
-  isRead: boolean
+  orderId?: string
+  recipientPhone: string
+  recipientRole: string
+  eventType: string
+  messageBody: string
+  deliveryStatus: string
+  whatsAppDeepLink?: string
   createdAt: string
-  actionUrl?: string
 }

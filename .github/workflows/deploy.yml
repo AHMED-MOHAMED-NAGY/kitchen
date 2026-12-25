@@ -35,6 +35,8 @@ jobs:
         run: npm ci
 
       - name: Build
+        env:
+          VITE_API_URL: https://kitchennnn.runasp.net
         run: npm run build
 
       - name: Add SPA 404 fallback
