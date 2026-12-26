@@ -48,10 +48,13 @@ builder.Services.AddDbContext<KitchenDbContext>(options =>
     }
 });
 
-// 3. Real-Time SignalR Engine & WhatsApp Bot Service
+// 3. Modular Services (SignalR, WhatsApp Bot, Payment Gateway, Subscriptions & Auto-Freeze Worker)
 builder.Services.AddSignalR();
 builder.Services.AddHttpClient();
 builder.Services.AddScoped<IWhatsAppBotService, WhatsAppBotService>();
+builder.Services.AddScoped<IPaymentGateway, PluggableCardPaymentGateway>();
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
+builder.Services.AddHostedService<SubscriptionAutoFreezeHostedService>();
 
 // 4. JWT Authentication
 var jwtSecret = Environment.GetEnvironmentVariable("JWT_SECRET")
@@ -166,12 +169,20 @@ static void EnsureSchemaUpToDate(KitchenDbContext context, string dbProvider)
         @"ALTER TABLE ""Kitchens"" ADD COLUMN IF NOT EXISTS ""DepositPercentage"" integer NOT NULL DEFAULT 30;",
         @"ALTER TABLE ""Kitchens"" ADD COLUMN IF NOT EXISTS ""ApprovalStatus"" integer NOT NULL DEFAULT 1;",
         @"ALTER TABLE ""Kitchens"" ADD COLUMN IF NOT EXISTS ""IsAvailable"" boolean NOT NULL DEFAULT TRUE;",
+        @"ALTER TABLE ""Kitchens"" ADD COLUMN IF NOT EXISTS ""IsFrozen"" boolean NOT NULL DEFAULT FALSE;",
+        @"ALTER TABLE ""Kitchens"" ADD COLUMN IF NOT EXISTS ""SubscriptionStatus"" integer NOT NULL DEFAULT 0;",
+        @"ALTER TABLE ""Kitchens"" ADD COLUMN IF NOT EXISTS ""SubscriptionStartDate"" timestamp with time zone NULL;",
+        @"ALTER TABLE ""Kitchens"" ADD COLUMN IF NOT EXISTS ""SubscriptionEndDate"" timestamp with time zone NULL;",
+        @"ALTER TABLE ""Kitchens"" ADD COLUMN IF NOT EXISTS ""SubscriptionMonthlyFee"" numeric(18,2) NOT NULL DEFAULT 500;",
 
         @"ALTER TABLE ""MasterOrders"" ADD COLUMN IF NOT EXISTS ""CustomerWhatsApp"" character varying(40) NOT NULL DEFAULT '';",
         @"ALTER TABLE ""MasterOrders"" ADD COLUMN IF NOT EXISTS ""PaymentOption"" integer NOT NULL DEFAULT 0;",
         @"ALTER TABLE ""MasterOrders"" ADD COLUMN IF NOT EXISTS ""DepositAmount"" numeric(18,2) NOT NULL DEFAULT 0;",
         @"ALTER TABLE ""MasterOrders"" ADD COLUMN IF NOT EXISTS ""PaidAmount"" numeric(18,2) NOT NULL DEFAULT 0;",
         @"ALTER TABLE ""MasterOrders"" ADD COLUMN IF NOT EXISTS ""UpdatedAt"" timestamp with time zone NULL;",
+        @"ALTER TABLE ""MasterOrders"" ADD COLUMN IF NOT EXISTS ""CancellationRequested"" boolean NOT NULL DEFAULT FALSE;",
+        @"ALTER TABLE ""MasterOrders"" ADD COLUMN IF NOT EXISTS ""CancellationReason"" character varying(500) NULL;",
+        @"ALTER TABLE ""MasterOrders"" ADD COLUMN IF NOT EXISTS ""CancellationRequestedAt"" timestamp with time zone NULL;",
 
         @"ALTER TABLE ""SubOrders"" ADD COLUMN IF NOT EXISTS ""KitchenNotes"" character varying(500) NULL;",
 
@@ -197,6 +208,17 @@ static void EnsureSchemaUpToDate(KitchenDbContext context, string dbProvider)
             ""DeliveryStatus"" character varying(40) NOT NULL DEFAULT 'Logged',
             ""WhatsAppDeepLink"" text NULL,
             ""CreatedAt"" timestamp with time zone NOT NULL DEFAULT NOW()
+        );",
+
+        @"CREATE TABLE IF NOT EXISTS ""UserCartItems"" (
+            ""Id"" uuid NOT NULL PRIMARY KEY,
+            ""UserId"" uuid NOT NULL,
+            ""KitchenId"" uuid NOT NULL,
+            ""KitchenName"" character varying(200) NOT NULL DEFAULT '',
+            ""MenuItemId"" uuid NOT NULL,
+            ""Quantity"" integer NOT NULL DEFAULT 1,
+            ""SpecialInstructions"" character varying(300) NOT NULL DEFAULT '',
+            ""UpdatedAt"" timestamp with time zone NOT NULL DEFAULT NOW()
         );"
     };
 

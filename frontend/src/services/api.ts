@@ -1,4 +1,5 @@
 import type {
+  CartItem,
   KitchenProfile,
   MasterOrder,
   MenuItem,
@@ -162,6 +163,11 @@ export function mapKitchenFromApi(k: any): { kitchen: KitchenProfile; items: Men
     approvalStatus: (k.approvalStatus || (k.isVerified ? 'Approved' : 'Pending')) as any,
     isAvailable: k.isAvailable !== undefined ? Boolean(k.isAvailable) : true,
     isActive: k.isActive !== undefined ? Boolean(k.isActive) : true,
+    isFrozen: Boolean(k.isFrozen),
+    subscriptionStatus: (k.subscriptionStatus || 'Active') as any,
+    subscriptionStartDate: k.subscriptionStartDate || null,
+    subscriptionEndDate: k.subscriptionEndDate || null,
+    subscriptionMonthlyFee: Number(k.subscriptionMonthlyFee ?? 500),
   }
 
   const items: MenuItem[] = Array.isArray(k.menuItems)
@@ -218,6 +224,9 @@ export function mapOrderFromApi(o: any): MasterOrder {
     depositAmount: Number(o.depositAmount ?? 0),
     paidAmount: Number(o.paidAmount ?? 0),
     grandTotal: Number(o.grandTotal ?? 0),
+    cancellationRequested: Boolean(o.cancellationRequested),
+    cancellationReason: o.cancellationReason || undefined,
+    cancellationRequestedAt: o.cancellationRequestedAt || undefined,
     createdAt: o.createdAt || new Date().toISOString(),
     subOrders: Array.isArray(o.subOrders)
       ? o.subOrders.map((s: any) => ({
@@ -398,6 +407,74 @@ export async function rejectKitchenByAdmin(kitchenId: string): Promise<void> {
   await parseResponse(response)
 }
 
+export async function fetchMyKitchenFromDb(): Promise<{ kitchen: KitchenProfile; items: MenuItem[] }> {
+  const response = await fetch(`${API_BASE_URL}/api/kitchens/mine`, {
+    headers: getAuthHeaders(),
+  })
+  const raw = await parseResponse<any>(response)
+  return mapKitchenFromApi(raw)
+}
+
+export async function addKitchenByAdmin(payload: {
+  businessName: string
+  ownerName: string
+  ownerEmail: string
+  ownerPassword: string
+  phoneNumber: string
+  city?: string
+  district?: string
+  cuisineType?: string
+  subscriptionMonthlyFee?: number
+  subscriptionDays?: number
+}): Promise<KitchenProfile> {
+  const response = await fetch(`${API_BASE_URL}/api/kitchens`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  })
+  const data = await parseResponse<any>(response)
+  return mapKitchenFromApi(data.kitchen).kitchen
+}
+
+export async function deleteKitchenByAdmin(kitchenId: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/kitchens/${kitchenId}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  })
+  await parseResponse(response)
+}
+
+export async function freezeKitchenByAdmin(kitchenId: string): Promise<KitchenProfile> {
+  const response = await fetch(`${API_BASE_URL}/api/kitchens/${kitchenId}/freeze`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+  })
+  const data = await parseResponse<any>(response)
+  return mapKitchenFromApi(data.kitchen).kitchen
+}
+
+export async function unfreezeKitchenByAdmin(kitchenId: string): Promise<KitchenProfile> {
+  const response = await fetch(`${API_BASE_URL}/api/kitchens/${kitchenId}/unfreeze`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+  })
+  const data = await parseResponse<any>(response)
+  return mapKitchenFromApi(data.kitchen).kitchen
+}
+
+export async function payKitchenSubscriptionByCard(
+  kitchenId: string,
+  card: { cardHolderName: string; cardNumber: string; expiry: string; cvc: string }
+): Promise<{ message: string; kitchen: KitchenProfile }> {
+  const response = await fetch(`${API_BASE_URL}/api/kitchens/${kitchenId}/subscription/pay-card`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(card),
+  })
+  const data = await parseResponse<any>(response)
+  return { message: data.message, kitchen: mapKitchenFromApi(data.kitchen).kitchen }
+}
+
 // ==================== ORDERS & TRACKING ====================
 
 export async function createOrderInDb(payload: {
@@ -454,6 +531,7 @@ export async function fetchAllOrdersForAdmin(): Promise<MasterOrder[]> {
 export async function fetchOrderTrackingDetails(orderId: string): Promise<{
   order: MasterOrder
   notifications: WhatsAppNotificationLog[]
+  reviews: Review[]
 }> {
   const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}`, {
     headers: getAuthHeaders(),
@@ -462,6 +540,7 @@ export async function fetchOrderTrackingDetails(orderId: string): Promise<{
   return {
     order: mapOrderFromApi(data.order),
     notifications: data.notifications || [],
+    reviews: data.reviews || [],
   }
 }
 
@@ -492,15 +571,59 @@ export async function payOrderInDb(
   orderId: string,
   paymentOption: 'Deposit' | 'FullAmount',
   paymentMethod: 'IbanTransfer' | 'CreditCardIyzico' | 'CashOnDelivery',
-  receiptUrl?: string
+  options?: {
+    receiptUrl?: string
+    cardHolderName?: string
+    cardNumber?: string
+    cardExpiry?: string
+    cardCvc?: string
+  }
 ): Promise<{ order: MasterOrder; whatsAppNotification?: WhatsAppNotificationLog }> {
   const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}/pay`, {
     method: 'POST',
     headers: getAuthHeaders(),
-    body: JSON.stringify({ paymentOption, paymentMethod, receiptUrl }),
+    body: JSON.stringify({
+      paymentOption,
+      paymentMethod,
+      receiptUrl: options?.receiptUrl,
+      cardHolderName: options?.cardHolderName,
+      cardNumber: options?.cardNumber,
+      cardExpiry: options?.cardExpiry,
+      cardCvc: options?.cardCvc,
+    }),
   })
   const data = await parseResponse<any>(response)
   return { order: mapOrderFromApi(data.order), whatsAppNotification: data.whatsAppNotification }
+}
+
+export async function cancelOrRequestCancelOrder(
+  orderId: string,
+  reason?: string
+): Promise<{ cancelledDirectly: boolean; message: string; order: MasterOrder }> {
+  const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}/cancel`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ reason }),
+  })
+  const data = await parseResponse<any>(response)
+  return {
+    cancelledDirectly: Boolean(data.cancelledDirectly),
+    message: data.message,
+    order: mapOrderFromApi(data.order),
+  }
+}
+
+export async function resolveCancellationByKitchen(
+  orderId: string,
+  approveCancel: boolean
+): Promise<{ message: string; order: MasterOrder }> {
+  const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}/resolve-cancel`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ approveCancel }),
+  })
+  const data = await parseResponse<any>(response)
+  return { message: data.message, order: mapOrderFromApi(data.order) }
 }
 
 export async function updateSubOrderStatusInDb(
@@ -545,4 +668,72 @@ export async function uploadImageToBackend(base64Data: string) {
     body: JSON.stringify({ base64Data }),
   })
   return await parseResponse<any>(response)
+}
+
+// ==================== PER-ACCOUNT CART ====================
+
+function mapCartFromApi(raw: any[]): CartItem[] {
+  return (raw || []).map((c: any) => ({
+    id: String(c.id),
+    kitchenId: String(c.kitchenId),
+    kitchenName: c.kitchenName || '',
+    quantity: Number(c.quantity ?? 1),
+    specialInstructions: c.specialInstructions || '',
+    menuItem: {
+      id: String(c.menuItem?.id),
+      kitchenId: String(c.menuItem?.kitchenId || c.kitchenId),
+      categoryId: c.menuItem?.categoryId || 'main',
+      name: safeJsonParse(c.menuItem?.nameJson, { ar: '', en: '', tr: '' }),
+      description: safeJsonParse(c.menuItem?.descriptionJson, { ar: '', en: '', tr: '' }),
+      price: Number(c.menuItem?.price ?? 0),
+      discountPrice: c.menuItem?.discountPrice != null ? Number(c.menuItem.discountPrice) : undefined,
+      imageUrl: c.menuItem?.imageUrl || '',
+      isAvailable: c.menuItem?.isAvailable !== undefined ? Boolean(c.menuItem.isAvailable) : true,
+      preparationLeadTimeHours: c.menuItem?.preparationLeadTimeHours ?? undefined,
+      dietaryTags: safeJsonParse<string[]>(c.menuItem?.dietaryTagsJson, []),
+    },
+  }))
+}
+
+export async function fetchMyCartFromDb(): Promise<CartItem[]> {
+  const response = await fetch(`${API_BASE_URL}/api/cart`, {
+    headers: getAuthHeaders(),
+  })
+  const raw = await parseResponse<any[]>(response)
+  return mapCartFromApi(raw)
+}
+
+export async function addCartItemToDb(payload: {
+  kitchenId: string
+  kitchenName: string
+  menuItemId: string
+  quantity?: number
+  replaceKitchen?: boolean
+}): Promise<CartItem[]> {
+  const response = await fetch(`${API_BASE_URL}/api/cart/items`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  })
+  const raw = await parseResponse<any[]>(response)
+  return mapCartFromApi(raw)
+}
+
+export async function updateCartItemQtyInDb(cartItemId: string, quantity: number): Promise<CartItem[]> {
+  const response = await fetch(`${API_BASE_URL}/api/cart/items/${cartItemId}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ quantity }),
+  })
+  const raw = await parseResponse<any[]>(response)
+  return mapCartFromApi(raw)
+}
+
+export async function removeCartItemInDb(cartItemId: string): Promise<CartItem[]> {
+  const response = await fetch(`${API_BASE_URL}/api/cart/items/${cartItemId}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  })
+  const raw = await parseResponse<any[]>(response)
+  return mapCartFromApi(raw)
 }

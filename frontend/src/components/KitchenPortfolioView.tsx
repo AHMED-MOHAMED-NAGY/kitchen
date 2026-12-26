@@ -19,17 +19,21 @@ import type { KitchenProfile, MenuItem, Review, SupportedLanguage } from '../typ
 
 interface KitchenPortfolioViewProps {
   kitchen: KitchenProfile
+  otherOpenKitchens?: KitchenProfile[]
   menuItems: MenuItem[]
   reviews: Review[]
   onBackToMarketplace: () => void
+  onSelectKitchen?: (kitchenId: string) => void
   onAddToCart: (item: MenuItem, kitchen: KitchenProfile) => void
 }
 
 export const KitchenPortfolioView: React.FC<KitchenPortfolioViewProps> = ({
   kitchen,
+  otherOpenKitchens = [],
   menuItems,
   reviews,
   onBackToMarketplace,
+  onSelectKitchen,
   onAddToCart,
 }) => {
   const { t, i18n } = useTranslation()
@@ -61,6 +65,37 @@ export const KitchenPortfolioView: React.FC<KitchenPortfolioViewProps> = ({
         <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
         <span>{t('nav.explore')}</span>
       </button>
+
+      {/* Closed Kitchen Alert + Recommended Open Kitchens */}
+      {!kitchen.isAvailable && (
+        <div className="p-5 rounded-3xl bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-800 space-y-3 shadow-sm">
+          <div className="flex items-start gap-2.5 text-amber-900 dark:text-amber-200">
+            <Clock className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
+            <div>
+              <h3 className="font-black text-sm">تنبيه: هذا المطبخ مغلق أو غير متاح حالياً</h3>
+              <p className="text-xs opacity-90 mt-0.5">
+                لا يمكنك إضافة أصناف من هذا المطبخ الآن. يمكنك الطلب فوراً من المطابخ المفتوحة التالية:
+              </p>
+            </div>
+          </div>
+
+          {otherOpenKitchens.length > 0 && onSelectKitchen && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {otherOpenKitchens.slice(0, 3).map((alt) => (
+                <button
+                  key={alt.id}
+                  onClick={() => onSelectKitchen(alt.id)}
+                  className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white dark:bg-[#220E0F] border border-[#D9BF77]/60 text-xs font-bold text-[#6A2C2E] dark:text-[#D9BF77] hover:bg-[#6A2C2E] hover:text-[#F0E5D8] transition shadow-sm"
+                >
+                  <img src={alt.logoUrl} alt="" className="w-5 h-5 rounded-full object-cover" />
+                  <span>{alt.businessName[currentLang]}</span>
+                  <span className="text-[10px] text-emerald-600 font-black">• مفتوح الآن</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Hero Header with Kitchen's Custom Visual Identity */}
       <section 

@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import type { SupportedLanguage, User } from '../types'
 
-export type AppView = 'marketplace' | 'portfolio' | 'kitchen' | 'admin' | 'my_orders' | 'profile'
+export type AppView = 'marketplace' | 'portfolio' | 'kitchen' | 'admin' | 'my_orders' | 'order_details' | 'profile'
 
 interface NavbarProps {
   currentView: AppView
@@ -67,8 +67,10 @@ export const Navbar: React.FC<NavbarProps> = ({
     { code: 'tr', label: 'Türkçe (TR)', flag: '🇹🇷' },
   ]
 
-  const isKitchenOrAdmin = currentUser?.role === 'kitchen' || currentUser?.role === 'admin'
+  // Strict RBAC: Admin cannot access private Kitchen operational pages
+  const isKitchenOnly = currentUser?.role === 'kitchen'
   const isAdmin = currentUser?.role === 'admin'
+  const isCustomer = currentUser?.role === 'customer'
 
   return (
     <header className="sticky top-0 z-40 w-full glass-panel border-b border-[#D9BF77]/40 dark:border-[#A45B3D]/30 transition-colors">
@@ -105,11 +107,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span>{t('nav.marketplace')}</span>
           </button>
 
-          {currentUser && (
+          {isCustomer && (
             <button
               onClick={() => onViewChange('my_orders')}
               className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold transition-all ${
-                currentView === 'my_orders'
+                currentView === 'my_orders' || currentView === 'order_details'
                   ? 'bg-[#6A2C2E] text-[#F0E5D8] shadow-sm'
                   : 'text-[#2B1414] dark:text-[#F0E5D8]/80 hover:text-[#6A2C2E] dark:hover:text-[#D9BF77]'
               }`}
@@ -133,7 +135,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           )}
 
-          {isKitchenOrAdmin && (
+          {isKitchenOnly && (
             <button
               onClick={() => onViewChange('kitchen')}
               className={`relative flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold transition-all ${

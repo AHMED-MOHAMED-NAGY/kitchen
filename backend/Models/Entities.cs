@@ -19,6 +19,14 @@ namespace Kitchen.Api.Models
         Rejected
     }
 
+    public enum SubscriptionStatus
+    {
+        Active,
+        PendingPayment,
+        Expired,
+        Frozen
+    }
+
     public enum OrderType
     {
         Immediate,
@@ -128,6 +136,12 @@ namespace Kitchen.Api.Models
         public KitchenApprovalStatus ApprovalStatus { get; set; } = KitchenApprovalStatus.Pending;
         public bool IsAvailable { get; set; } = true;
         public bool IsActive { get; set; } = true;
+        public bool IsFrozen { get; set; } = false;
+        public SubscriptionStatus SubscriptionStatus { get; set; } = SubscriptionStatus.Active;
+        public DateTime? SubscriptionStartDate { get; set; } = DateTime.UtcNow;
+        public DateTime? SubscriptionEndDate { get; set; } = DateTime.UtcNow.AddDays(30);
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal SubscriptionMonthlyFee { get; set; } = 500m;
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public List<MenuItem> MenuItems { get; set; } = new();
@@ -177,6 +191,10 @@ namespace Kitchen.Api.Models
         public decimal PaidAmount { get; set; } = 0;
         [Column(TypeName = "decimal(18,2)")]
         public decimal GrandTotal { get; set; }
+        public bool CancellationRequested { get; set; } = false;
+        [MaxLength(500)]
+        public string? CancellationReason { get; set; }
+        public DateTime? CancellationRequestedAt { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime? UpdatedAt { get; set; }
 
@@ -254,5 +272,19 @@ namespace Kitchen.Api.Models
         public string DeliveryStatus { get; set; } = "Logged";
         public string? WhatsAppDeepLink { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    }
+
+    public class UserCartItem
+    {
+        public Guid Id { get; set; } = Guid.NewGuid();
+        public Guid UserId { get; set; }
+        public Guid KitchenId { get; set; }
+        [MaxLength(200)]
+        public string KitchenName { get; set; } = string.Empty;
+        public Guid MenuItemId { get; set; }
+        public int Quantity { get; set; } = 1;
+        [MaxLength(300)]
+        public string SpecialInstructions { get; set; } = string.Empty;
+        public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     }
 }

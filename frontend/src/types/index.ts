@@ -4,6 +4,8 @@ export type UserRole = 'customer' | 'kitchen' | 'admin'
 
 export type KitchenApprovalStatus = 'Pending' | 'Approved' | 'Rejected'
 
+export type SubscriptionStatus = 'Active' | 'PendingPayment' | 'Expired' | 'Frozen'
+
 export interface LocalizedString {
   ar: string
   en: string
@@ -79,6 +81,11 @@ export interface KitchenProfile {
   approvalStatus: KitchenApprovalStatus
   isAvailable: boolean
   isActive: boolean
+  isFrozen: boolean
+  subscriptionStatus: SubscriptionStatus
+  subscriptionStartDate?: string | null
+  subscriptionEndDate?: string | null
+  subscriptionMonthlyFee: number
 }
 
 export interface MenuCategory {
@@ -162,6 +169,9 @@ export interface MasterOrder {
   depositAmount: number
   paidAmount: number
   grandTotal: number
+  cancellationRequested?: boolean
+  cancellationReason?: string
+  cancellationRequestedAt?: string
   createdAt: string
 }
 

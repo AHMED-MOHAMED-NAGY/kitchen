@@ -9,9 +9,11 @@ import { AdminPanelView } from './components/AdminPanelView'
 import { CartAndCheckoutDrawer } from './components/CartAndCheckoutDrawer'
 import { AuthModal } from './components/AuthModal'
 import { MyOrdersView } from './components/MyOrdersView'
+import { OrderDetailsView } from './components/OrderDetailsView'
 import { MyProfileView } from './components/MyProfileView'
 import {
   fetchKitchensFromDb,
+  fetchMyKitchenFromDb,
   fetchAllKitchensForAdmin,
   fetchMyOrdersFromDb,
   fetchKitchenOrdersFromDb,
@@ -20,12 +22,22 @@ import {
   setKitchenAvailability,
   approveKitchenByAdmin,
   rejectKitchenByAdmin,
+  addKitchenByAdmin,
+  deleteKitchenByAdmin,
+  freezeKitchenByAdmin,
+  unfreezeKitchenByAdmin,
+  payKitchenSubscriptionByCard,
   approveOrderByKitchen,
   rejectOrderByKitchen,
+  resolveCancellationByKitchen,
   updateSubOrderStatusInDb,
   clearSession,
   getActiveToken,
   fetchMyProfile,
+  fetchMyCartFromDb,
+  addCartItemToDb,
+  updateCartItemQtyInDb,
+  removeCartItemInDb,
 } from './services/api'
 import type {
   KitchenProfile,
@@ -41,8 +53,8 @@ import type {
 export function App() {
   const { i18n } = useTranslation()
   const [currentView, setCurrentView] = useState<AppView>('marketplace')
+  const [selectedOrderId, setSelectedOrderId] = useState<string>('')
 
-  // Theme state: light vs dark (fixed with @custom-variant dark)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     return (localStorage.getItem('theme') as 'light' | 'dark') || 'light'
   })
@@ -58,7 +70,6 @@ export function App() {
 
   const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
 
-  // URL language synchronization (/ar, /en, /tr) respecting Vite base path
   useEffect(() => {
     const base = import.meta.env.BASE_URL.replace(/\/$/, '')
     const syncFromUrl = () => {
@@ -85,7 +96,6 @@ export function App() {
     return () => window.removeEventListener('popstate', syncFromUrl)
   }, [i18n])
 
-  // Auth State
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
     const saved = localStorage.getItem('auth_user')
     if (saved) {
@@ -99,8 +109,8 @@ export function App() {
   })
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false)
 
-  // Data State (sourced from backend DB)
   const [kitchens, setKitchens] = useState<KitchenProfile[]>([])
+  const [myOwnedKitchen, setMyOwnedKitchen] = useState<KitchenProfile | null>(null)
   const [adminKitchens, setAdminKitchens] = useState<KitchenProfile[]>([])
   const [menuItems, setMenuItems] = useState<MenuItem[]>([])
   const [orders, setOrders] = useState<MasterOrder[]>([])
@@ -130,22 +140,37 @@ export function App() {
     if (!user || !getActiveToken()) {
       setOrders([])
       setAdminKitchens([])
+      setMyOwnedKitchen(null)
+      setCartItems([])
       return
     }
     try {
+      // Load this account's own private cart from the database
+      fetchMyCartFromDb()
+        .then((dbCart) => setCartItems(dbCart))
+        .catch(() => setCartItems([]))
+
       if (user.role === 'admin') {
         const [allK, allO] = await Promise.all([fetchAllKitchensForAdmin(), fetchAllOrdersForAdmin()])
         setAdminKitchens(allK.kitchens)
         setOrders(allO)
-      } else if (user.role === 'kitchen' && user.kitchenId) {
-        const kOrders = await fetchKitchenOrdersFromDb(user.kitchenId)
+      } else if (user.role === 'kitchen') {
+        const { kitchen: mine, items: myItems } = await fetchMyKitchenFromDb()
+        setMyOwnedKitchen(mine)
+        if (myItems.length > 0) {
+          setMenuItems((prev) => {
+            const others = prev.filter((m) => m.kitchenId !== mine.id)
+            return [...others, ...myItems]
+          })
+        }
+        const kOrders = await fetchKitchenOrdersFromDb(mine.id)
         setOrders(kOrders)
       } else {
         const myOrders = await fetchMyOrdersFromDb()
         setOrders(myOrders)
       }
     } catch {
-      // Keep existing state if request fails
+      // Keep existing state
     }
   }, [])
 
@@ -164,6 +189,19 @@ export function App() {
     }
   }, [loadUserScopedData])
 
+  // Strict RBAC navigation guard
+  const handleViewChange = (view: AppView) => {
+    if (view === 'kitchen' && currentUser?.role !== 'kitchen') {
+      alert('هذه الصفحة مخصصة لصاحب المطبخ فقط.')
+      return
+    }
+    if (view === 'admin' && currentUser?.role !== 'admin') {
+      alert('هذه الصفحة مخصصة لمدير المنصة فقط.')
+      return
+    }
+    setCurrentView(view)
+  }
+
   const handleLoginSuccess = (user: User) => {
     setCurrentUser(user)
     localStorage.setItem('auth_user', JSON.stringify(user))
@@ -177,152 +215,78 @@ export function App() {
     setCurrentUser(null)
     setOrders([])
     setAdminKitchens([])
+    setMyOwnedKitchen(null)
+    setCartItems([])
+    setIsCartOpen(false)
     setCurrentView('marketplace')
   }
 
-  // Single-Kitchen Cart + Kitchen Availability Lock
-  const handleAddToCart = (item: MenuItem, kitchen: KitchenProfile) => {
-    if (!kitchen.isAvailable) {
-      alert('عذراً، هذا المطبخ غير متاح حالياً ولا يمكن إضافة أصناف منه إلى السلة.')
+  const handleOpenCart = () => {
+    if (!currentUser || !getActiveToken()) {
+      alert('يرجى تسجيل الدخول أولاً لعرض سلة التسوق الخاصة بحسابك.')
+      setIsAuthModalOpen(true)
+      return
+    }
+    setIsCartOpen(true)
+  }
+
+  const handleAddToCart = async (item: MenuItem, kitchen: KitchenProfile) => {
+    if (!currentUser || !getActiveToken()) {
+      alert('يرجى تسجيل الدخول أولاً لإضافة الأصناف إلى سلتك الخاصة.')
+      setIsAuthModalOpen(true)
       return
     }
 
+    if (!kitchen.isAvailable || kitchen.isFrozen) {
+      alert('عذراً، هذا المطبخ مغلق أو غير متاح حالياً ولا يمكن إضافة أصناف منه إلى السلة.')
+      return
+    }
+
+    let replaceKitchen = false
     if (cartItems.length > 0 && cartItems[0].kitchenId !== kitchen.id) {
       const confirmSwitch = window.confirm(
         `السلة تحتوي حالياً على أصناف من "${cartItems[0].kitchenName}". يمكنك الطلب من مطبخ واحد في المرة الواحدة. هل تريد إفراغ السلة والطلب من "${kitchen.businessName.ar}"؟`
       )
       if (!confirmSwitch) return
-      setCartItems([
-        {
-          id: `ci-${Date.now()}`,
-          menuItem: item,
-          kitchenId: kitchen.id,
-          kitchenName: kitchen.businessName.ar,
-          quantity: 1,
-        },
-      ])
-      return
+      replaceKitchen = true
     }
 
-    setCartItems((prev) => {
-      const existing = prev.find((ci) => ci.menuItem.id === item.id)
-      if (existing) {
-        return prev.map((ci) =>
-          ci.menuItem.id === item.id ? { ...ci, quantity: ci.quantity + 1 } : ci
-        )
-      }
-      return [
-        ...prev,
-        {
-          id: `ci-${Date.now()}`,
-          menuItem: item,
-          kitchenId: kitchen.id,
-          kitchenName: kitchen.businessName.ar,
-          quantity: 1,
-        },
-      ]
-    })
-  }
-
-  const handleUpdateCartQuantity = (itemId: string, change: number) => {
-    setCartItems((prev) =>
-      prev
-        .map((ci) => (ci.id === itemId ? { ...ci, quantity: ci.quantity + change } : ci))
-        .filter((ci) => ci.quantity > 0)
-    )
-  }
-
-  const handleRemoveCartItem = (itemId: string) => {
-    setCartItems((prev) => prev.filter((ci) => ci.id !== itemId))
-  }
-
-  const handleOrderPlaced = (newOrder: MasterOrder) => {
-    setOrders((prev) => [newOrder, ...prev])
-    setCartItems([])
+    try {
+      const updatedCart = await addCartItemToDb({
+        kitchenId: kitchen.id,
+        kitchenName: kitchen.businessName.ar,
+        menuItemId: item.id,
+        quantity: 1,
+        replaceKitchen,
+      })
+      setCartItems(updatedCart)
+    } catch (err: any) {
+      alert(err?.message || 'تعذر إضافة الصنف إلى سلة حسابك')
+    }
   }
 
   const handleToggleKitchenAvailability = async (kitchenId: string, isAvailable: boolean) => {
     try {
       await setKitchenAvailability(kitchenId, isAvailable)
       setKitchens((prev) => prev.map((k) => (k.id === kitchenId ? { ...k, isAvailable } : k)))
-      setAdminKitchens((prev) => prev.map((k) => (k.id === kitchenId ? { ...k, isAvailable } : k)))
+      setMyOwnedKitchen((prev) => (prev && prev.id === kitchenId ? { ...prev, isAvailable } : prev))
     } catch (err: any) {
       alert(err?.message || 'تعذر تحديث حالة توفر المطبخ')
     }
   }
 
-  const handleApproveKitchen = async (kitchenId: string) => {
-    try {
-      await approveKitchenByAdmin(kitchenId)
-      await loadMarketplaceData()
-      await loadUserScopedData(currentUser)
-    } catch (err: any) {
-      alert(err?.message || 'تعذر اعتماد المطبخ')
-    }
-  }
-
-  const handleRejectKitchen = async (kitchenId: string) => {
-    try {
-      await rejectKitchenByAdmin(kitchenId)
-      await loadMarketplaceData()
-      await loadUserScopedData(currentUser)
-    } catch (err: any) {
-      alert(err?.message || 'تعذر رفض المطبخ')
-    }
-  }
-
-  const handleApproveOrder = async (orderId: string) => {
-    try {
-      const { order } = await approveOrderByKitchen(orderId)
-      setOrders((prev) => prev.map((o) => (o.id === order.id ? order : o)))
-    } catch (err: any) {
-      alert(err?.message || 'تعذر الموافقة على الطلب')
-    }
-  }
-
-  const handleRejectOrder = async (orderId: string) => {
-    try {
-      await rejectOrderByKitchen(orderId)
-      await loadUserScopedData(currentUser)
-    } catch (err: any) {
-      alert(err?.message || 'تعذر رفض الطلب')
-    }
-  }
-
-  const handleUpdateOrderStatus = async (
-    masterOrderId: string,
-    subOrderId: string,
-    newStatus: OrderStatus
+  const handlePaySubscriptionByCard = async (
+    kitchenId: string,
+    card: { cardHolderName: string; cardNumber: string; expiry: string; cvc: string }
   ) => {
-    try {
-      await updateSubOrderStatusInDb(masterOrderId, subOrderId, newStatus)
-      setOrders((prev) =>
-        prev.map((mo) =>
-          mo.id === masterOrderId
-            ? {
-                ...mo,
-                subOrders: mo.subOrders.map((so) =>
-                  so.id === subOrderId ? { ...so, status: newStatus } : so
-                ),
-              }
-            : mo
-        )
-      )
-    } catch (err: any) {
-      alert(err?.message || 'تعذر تحديث حالة الطلب')
-    }
+    const res = await payKitchenSubscriptionByCard(kitchenId, card)
+    setMyOwnedKitchen(res.kitchen)
+    await loadMarketplaceData()
+    return res.message
   }
 
-  const selectedKitchen =
-    kitchens.find((k) => k.id === selectedKitchenId) ||
-    kitchens.find((k) => k.id === currentUser?.kitchenId) ||
-    kitchens[0]
-
-  const kitchenForDashboard =
-    (currentUser?.kitchenId
-      ? kitchens.find((k) => k.id === currentUser.kitchenId) ||
-        adminKitchens.find((k) => k.id === currentUser.kitchenId)
-      : null) || selectedKitchen
+  const selectedKitchen = kitchens.find((k) => k.id === selectedKitchenId) || kitchens[0]
+  const otherOpenKitchens = kitchens.filter((k) => k.id !== selectedKitchen?.id && k.isAvailable && !k.isFrozen)
 
   const pendingOrdersCount = orders.reduce(
     (count, mo) =>
@@ -334,9 +298,9 @@ export function App() {
     <div className="min-h-screen bg-[#FBF7F2] dark:bg-[#16090A] text-[#2B1414] dark:text-[#F5EDE4] transition-colors">
       <Navbar
         currentView={currentView}
-        onViewChange={setCurrentView}
-        cartCount={cartItems.reduce((sum, ci) => sum + ci.quantity, 0)}
-        onOpenCart={() => setIsCartOpen(true)}
+        onViewChange={handleViewChange}
+        cartCount={currentUser ? cartItems.reduce((sum, ci) => sum + ci.quantity, 0) : 0}
+        onOpenCart={handleOpenCart}
         pendingOrdersCount={pendingOrdersCount}
         currentUser={currentUser}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
@@ -369,9 +333,11 @@ export function App() {
         {currentView === 'portfolio' && selectedKitchen && (
           <KitchenPortfolioView
             kitchen={selectedKitchen}
+            otherOpenKitchens={otherOpenKitchens}
             menuItems={menuItems}
             reviews={reviews}
             onBackToMarketplace={() => setCurrentView('marketplace')}
+            onSelectKitchen={(id) => setSelectedKitchenId(id)}
             onAddToCart={handleAddToCart}
           />
         )}
@@ -380,6 +346,21 @@ export function App() {
           <MyOrdersView
             orders={orders}
             onRefreshOrders={() => loadUserScopedData(currentUser)}
+            onOrderUpdated={(updated) =>
+              setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)))
+            }
+            onOpenOrderDetails={(orderId) => {
+              setSelectedOrderId(orderId)
+              setCurrentView('order_details')
+            }}
+          />
+        )}
+
+        {currentView === 'order_details' && selectedOrderId && (
+          <OrderDetailsView
+            orderId={selectedOrderId}
+            initialOrder={orders.find((o) => o.id === selectedOrderId)}
+            onBack={() => setCurrentView('my_orders')}
             onOrderUpdated={(updated) =>
               setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)))
             }
@@ -393,20 +374,43 @@ export function App() {
           />
         )}
 
-        {currentView === 'kitchen' && kitchenForDashboard && (
+        {currentView === 'kitchen' && myOwnedKitchen && (
           <KitchenDashboardView
-            kitchen={kitchenForDashboard}
+            kitchen={myOwnedKitchen}
             orders={orders}
-            menuItems={menuItems.filter((m) => m.kitchenId === kitchenForDashboard.id)}
+            menuItems={menuItems.filter((m) => m.kitchenId === myOwnedKitchen.id)}
             currentUser={currentUser}
             onOpenAuthModal={() => setIsAuthModalOpen(true)}
-            onUpdateKitchen={(updated) =>
-              setKitchens((prev) => prev.map((k) => (k.id === updated.id ? updated : k)))
-            }
+            onUpdateKitchen={(updated) => setMyOwnedKitchen(updated)}
             onToggleKitchenAvailability={handleToggleKitchenAvailability}
-            onApproveOrder={handleApproveOrder}
-            onRejectOrder={handleRejectOrder}
-            onUpdateOrderStatus={handleUpdateOrderStatus}
+            onPaySubscriptionByCard={handlePaySubscriptionByCard}
+            onApproveOrder={async (orderId) => {
+              const { order } = await approveOrderByKitchen(orderId)
+              setOrders((prev) => prev.map((o) => (o.id === order.id ? order : o)))
+            }}
+            onRejectOrder={async (orderId) => {
+              await rejectOrderByKitchen(orderId)
+              await loadUserScopedData(currentUser)
+            }}
+            onResolveCancelRequest={async (orderId, approveCancel) => {
+              const { order } = await resolveCancellationByKitchen(orderId, approveCancel)
+              setOrders((prev) => prev.map((o) => (o.id === order.id ? order : o)))
+            }}
+            onUpdateOrderStatus={async (masterId, subId, newStatus: OrderStatus) => {
+              await updateSubOrderStatusInDb(masterId, subId, newStatus)
+              setOrders((prev) =>
+                prev.map((mo) =>
+                  mo.id === masterId
+                    ? {
+                        ...mo,
+                        subOrders: mo.subOrders.map((so) =>
+                          so.id === subId ? { ...so, status: newStatus } : so
+                        ),
+                      }
+                    : mo
+                )
+              )
+            }}
             onToggleItemAvailability={(itemId) =>
               setMenuItems((prev) =>
                 prev.map((m) => (m.id === itemId ? { ...m, isAvailable: !m.isAvailable } : m))
@@ -425,17 +429,40 @@ export function App() {
 
         {currentView === 'admin' && (
           <AdminPanelView
-            kitchens={adminKitchens.length > 0 ? adminKitchens : kitchens}
+            kitchens={adminKitchens}
             orders={orders}
             currentUser={currentUser}
             onOpenAuthModal={() => setIsAuthModalOpen(true)}
-            onApproveKitchen={handleApproveKitchen}
-            onRejectKitchen={handleRejectKitchen}
-            onToggleKitchenActive={(id) =>
-              setAdminKitchens((prev) =>
-                prev.map((k) => (k.id === id ? { ...k, isActive: !k.isActive } : k))
-              )
-            }
+            onApproveKitchen={async (id) => {
+              await approveKitchenByAdmin(id)
+              await loadMarketplaceData()
+              await loadUserScopedData(currentUser)
+            }}
+            onRejectKitchen={async (id) => {
+              await rejectKitchenByAdmin(id)
+              await loadMarketplaceData()
+              await loadUserScopedData(currentUser)
+            }}
+            onAddKitchen={async (payload) => {
+              await addKitchenByAdmin(payload)
+              await loadMarketplaceData()
+              await loadUserScopedData(currentUser)
+            }}
+            onDeleteKitchen={async (id) => {
+              await deleteKitchenByAdmin(id)
+              await loadMarketplaceData()
+              await loadUserScopedData(currentUser)
+            }}
+            onFreezeKitchen={async (id) => {
+              await freezeKitchenByAdmin(id)
+              await loadMarketplaceData()
+              await loadUserScopedData(currentUser)
+            }}
+            onUnfreezeKitchen={async (id) => {
+              await unfreezeKitchenByAdmin(id)
+              await loadMarketplaceData()
+              await loadUserScopedData(currentUser)
+            }}
           />
         )}
       </main>
@@ -447,9 +474,28 @@ export function App() {
         kitchens={kitchens}
         currentUser={currentUser}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
-        onUpdateQuantity={handleUpdateCartQuantity}
-        onRemoveItem={handleRemoveCartItem}
-        onOrderPlaced={handleOrderPlaced}
+        onUpdateQuantity={async (itemId, change) => {
+          const target = cartItems.find((ci) => ci.id === itemId)
+          if (!target) return
+          try {
+            const updatedCart = await updateCartItemQtyInDb(itemId, target.quantity + change)
+            setCartItems(updatedCart)
+          } catch (err: any) {
+            alert(err?.message || 'تعذر تحديث الكمية')
+          }
+        }}
+        onRemoveItem={async (itemId) => {
+          try {
+            const updatedCart = await removeCartItemInDb(itemId)
+            setCartItems(updatedCart)
+          } catch (err: any) {
+            alert(err?.message || 'تعذر حذف الصنف من السلة')
+          }
+        }}
+        onOrderPlaced={(newOrder) => {
+          setOrders((prev) => [newOrder, ...prev])
+          setCartItems([])
+        }}
         onGoToMyOrders={() => setCurrentView('my_orders')}
       />
 

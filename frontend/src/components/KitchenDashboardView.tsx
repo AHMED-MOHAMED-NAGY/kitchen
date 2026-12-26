@@ -27,8 +27,13 @@ interface KitchenDashboardViewProps {
   onOpenAuthModal: () => void
   onUpdateKitchen: (updated: KitchenProfile) => void
   onToggleKitchenAvailability: (kitchenId: string, isAvailable: boolean) => Promise<void>
+  onPaySubscriptionByCard: (
+    kitchenId: string,
+    card: { cardHolderName: string; cardNumber: string; expiry: string; cvc: string }
+  ) => Promise<string>
   onApproveOrder: (orderId: string) => Promise<void>
   onRejectOrder: (orderId: string) => Promise<void>
+  onResolveCancelRequest: (orderId: string, approveCancel: boolean) => Promise<void>
   onUpdateOrderStatus: (masterOrderId: string, subOrderId: string, newStatus: OrderStatus) => void
   onToggleItemAvailability: (itemId: string) => void
   onAddMenuItem: (newItem: MenuItem) => void
@@ -43,8 +48,10 @@ export const KitchenDashboardView: React.FC<KitchenDashboardViewProps> = ({
   onOpenAuthModal,
   onUpdateKitchen,
   onToggleKitchenAvailability,
+  onPaySubscriptionByCard,
   onApproveOrder,
   onRejectOrder,
+  onResolveCancelRequest,
   onUpdateOrderStatus,
   onToggleItemAvailability,
   onAddMenuItem,
@@ -71,8 +78,17 @@ export const KitchenDashboardView: React.FC<KitchenDashboardViewProps> = ({
   // Discount Offer modal state
   const [selectedDiscountItem, setSelectedDiscountItem] = useState<MenuItem | null>(null)
 
-  // RBAC Access Check: Only Kitchen Partners or Admin can access Kitchen Studio
-  const isAuthorized = currentUser && (currentUser.role === 'kitchen' || currentUser.role === 'admin')
+  // Subscription Card Payment Modal State
+  const [showSubPayModal, setShowSubPayModal] = useState(false)
+  const [subCardHolder, setSubCardHolder] = useState('')
+  const [subCardNumber, setSubCardNumber] = useState('')
+  const [subCardExpiry, setSubCardExpiry] = useState('')
+  const [subCardCvc, setSubCardCvc] = useState('')
+  const [subPayMsg, setSubPayMsg] = useState<string | null>(null)
+  const [subPaying, setSubPaying] = useState(false)
+
+  // Strict RBAC: Only the KitchenOwner can access private Kitchen Studio (Admin cannot access!)
+  const isAuthorized = currentUser && currentUser.role === 'kitchen'
 
   if (!isAuthorized) {
     return (
@@ -239,6 +255,96 @@ export const KitchenDashboardView: React.FC<KitchenDashboardViewProps> = ({
         </div>
       </div>
 
+      {/* Subscription Status Card (Visible to Kitchen Owner + Card Auto-Renew) */}
+      <div
+        className={`p-5 rounded-3xl border flex flex-wrap items-center justify-between gap-4 ${
+          kitchen.isFrozen || kitchen.subscriptionStatus === 'Frozen'
+            ? 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800'
+            : 'bg-[#F0E5D8]/70 dark:bg-[#2A1112] border-[#D9BF77]/60'
+        }`}
+      >
+        <div className="space-y-1 text-xs">
+          <div className="font-black text-sm text-[#2B1414] dark:text-[#F5EDE4]">
+            حالة اشتراك المطبخ: {kitchen.isFrozen ? '❄️ مجمد (الاشتراك غير مدفوع)' : '✅ نشط ومدفوع'}
+          </div>
+          <div className="text-[#6A2C2E]/80 dark:text-[#D9BF77]/80 font-semibold">
+            البداية: {kitchen.subscriptionStartDate ? new Date(kitchen.subscriptionStartDate).toLocaleDateString() : '—'} •
+            الانتهاء: {kitchen.subscriptionEndDate ? new Date(kitchen.subscriptionEndDate).toLocaleDateString() : '—'} •
+            الرسوم الشهرية: {kitchen.subscriptionMonthlyFee} ₺
+          </div>
+        </div>
+
+        <button
+          onClick={() => { setShowSubPayModal(true); setSubPayMsg(null) }}
+          className="px-4 py-2.5 rounded-xl bg-[#6A2C2E] hover:bg-[#3A0B0B] text-[#F0E5D8] text-xs font-extrabold shadow-md transition"
+        >
+          {kitchen.isFrozen ? 'دفع الاشتراك بالبطاقة وفك التجميد فوراً' : 'تجديد الاشتراك بالبطاقة (30 يوم)'}
+        </button>
+      </div>
+
+      {showSubPayModal && (
+        <div className="p-5 rounded-3xl bg-white dark:bg-[#220E0F] border border-[#D9BF77]/60 space-y-3 shadow-lg">
+          <div className="flex items-center justify-between">
+            <h3 className="font-black text-sm">دفع الاشتراك بالبطاقة ({kitchen.subscriptionMonthlyFee} ₺)</h3>
+            <button onClick={() => setShowSubPayModal(false)} className="text-xs font-bold text-slate-500">إغلاق</button>
+          </div>
+          {subPayMsg && <div className="text-xs font-bold text-[#6A2C2E] dark:text-[#D9BF77]">{subPayMsg}</div>}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <input
+              type="text"
+              placeholder="الاسم على البطاقة"
+              value={subCardHolder}
+              onChange={(e) => setSubCardHolder(e.target.value)}
+              className="sm:col-span-2 px-3 py-2 rounded-xl border border-[#D9BF77]/50 bg-[#FBF7F2] dark:bg-[#16090A] text-xs"
+            />
+            <input
+              type="text"
+              placeholder="رقم البطاقة (16 رقم)"
+              value={subCardNumber}
+              onChange={(e) => setSubCardNumber(e.target.value)}
+              className="sm:col-span-2 px-3 py-2 rounded-xl border border-[#D9BF77]/50 bg-[#FBF7F2] dark:bg-[#16090A] text-xs font-mono"
+            />
+            <input
+              type="text"
+              placeholder="MM/YY"
+              value={subCardExpiry}
+              onChange={(e) => setSubCardExpiry(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-[#D9BF77]/50 bg-[#FBF7F2] dark:bg-[#16090A] text-xs font-mono"
+            />
+            <input
+              type="password"
+              placeholder="CVC"
+              value={subCardCvc}
+              onChange={(e) => setSubCardCvc(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-[#D9BF77]/50 bg-[#FBF7F2] dark:bg-[#16090A] text-xs font-mono"
+            />
+          </div>
+          <button
+            disabled={subPaying}
+            onClick={async () => {
+              setSubPaying(true)
+              setSubPayMsg(null)
+              try {
+                const msg = await onPaySubscriptionByCard(kitchen.id, {
+                  cardHolderName: subCardHolder,
+                  cardNumber: subCardNumber,
+                  expiry: subCardExpiry,
+                  cvc: subCardCvc,
+                })
+                setSubPayMsg(`✅ ${msg}`)
+              } catch (err: any) {
+                setSubPayMsg(`❌ ${err?.message || 'فشل الدفع'}`)
+              } finally {
+                setSubPaying(false)
+              }
+            }}
+            className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+          >
+            {subPaying ? 'جاري معالجة البطاقة...' : `تأكيد دفع ${kitchen.subscriptionMonthlyFee} ₺`}
+          </button>
+        </div>
+      )}
+
       {/* Main Tabs (Horizontal Scrollable on Mobile) */}
       <div className="flex items-center gap-2.5 border-b border-slate-200 dark:border-slate-800 pb-3 overflow-x-auto scrollbar-none">
         <button
@@ -356,6 +462,28 @@ export const KitchenDashboardView: React.FC<KitchenDashboardViewProps> = ({
 
                   {/* Operational Action Buttons */}
                   <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-2">
+                    {master.cancellationRequested && (
+                      <div className="w-full p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 space-y-2">
+                        <div className="text-xs font-extrabold text-red-700 dark:text-red-300">
+                          ⚠️ طلب العميل إلغاء هذا الطلب (بعد دفع العربون): "{master.cancellationReason}"
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => onResolveCancelRequest(master.id, true)}
+                            className="flex-1 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold"
+                          >
+                            قبول الإلغاء
+                          </button>
+                          <button
+                            onClick={() => onResolveCancelRequest(master.id, false)}
+                            className="flex-1 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 text-xs font-bold"
+                          >
+                            رفض الإلغاء والمتابعة
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {sub.status === 'PENDING_APPROVAL' && (
                       <>
                         <button

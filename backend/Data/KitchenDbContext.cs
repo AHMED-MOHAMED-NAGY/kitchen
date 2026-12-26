@@ -17,6 +17,7 @@ namespace Kitchen.Api.Data
         public DbSet<OrderItem> OrderItems => Set<OrderItem>();
         public DbSet<Review> Reviews => Set<Review>();
         public DbSet<WhatsAppNotificationLog> WhatsAppNotifications => Set<WhatsAppNotificationLog>();
+        public DbSet<UserCartItem> UserCartItems => Set<UserCartItem>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

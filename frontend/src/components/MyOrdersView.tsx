@@ -14,18 +14,19 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import type { MasterOrder, OrderStatus, WhatsAppNotificationLog } from '../types'
-import { payOrderInDb, submitOrderReviewInDb, fetchOrderTrackingDetails } from '../services/api'
+import { submitOrderReviewInDb, fetchOrderTrackingDetails } from '../services/api'
 import { validateSafeText } from '../lib/security'
 
 interface MyOrdersViewProps {
   orders: MasterOrder[]
   onRefreshOrders: () => Promise<void>
   onOrderUpdated: (updated: MasterOrder) => void
+  onOpenOrderDetails: (orderId: string) => void
 }
 
 const TRACKING_STEPS: { status: OrderStatus; label: string; icon: React.ReactNode }[] = [
   { status: 'PENDING_APPROVAL', label: 'بانتظار موافقة المطبخ', icon: <Clock className="w-4 h-4" /> },
-  { status: 'AWAITING_PAYMENT', label: 'موافق عليه — بانتظار الدفع', icon: <CreditCard className="w-4 h-4" /> },
+  { status: 'AWAITING_PAYMENT', label: 'موافق عليه — بانتظار العربون', icon: <CreditCard className="w-4 h-4" /> },
   { status: 'CONFIRMED', label: 'تم التأكيد', icon: <CheckCircle2 className="w-4 h-4" /> },
   { status: 'PREPARING', label: 'قيد التحضير', icon: <ChefHat className="w-4 h-4" /> },
   { status: 'READY_FOR_PICKUP', label: 'جاهز للتسليم', icon: <Package className="w-4 h-4" /> },
@@ -41,8 +42,8 @@ export const MyOrdersView: React.FC<MyOrdersViewProps> = ({
   orders,
   onRefreshOrders,
   onOrderUpdated,
+  onOpenOrderDetails,
 }) => {
-  const [payingOrderId, setPayingOrderId] = useState<string | null>(null)
   const [paymentOptionByOrder, setPaymentOptionByOrder] = useState<Record<string, 'Deposit' | 'FullAmount'>>({})
   const [paymentMethodByOrder, setPaymentMethodByOrder] = useState<Record<string, 'IbanTransfer' | 'CreditCardIyzico'>>({})
   const [reviewTextByOrder, setReviewTextByOrder] = useState<Record<string, string>>({})
@@ -68,32 +69,6 @@ export const MyOrdersView: React.FC<MyOrdersViewProps> = ({
       setNotificationsByOrder((prev) => ({ ...prev, [orderId]: notifications }))
     } catch (err: any) {
       setFeedback({ type: 'error', text: err?.message || 'تعذر تحميل تحديثات التتبع' })
-    }
-  }
-
-  const handlePayOrder = async (order: MasterOrder) => {
-    setFeedback(null)
-    setPayingOrderId(order.id)
-    const option = paymentOptionByOrder[order.id] || 'Deposit'
-    const method = paymentMethodByOrder[order.id] || 'IbanTransfer'
-
-    try {
-      const { order: updated, whatsAppNotification } = await payOrderInDb(order.id, option, method)
-      onOrderUpdated(updated)
-      if (whatsAppNotification) {
-        setNotificationsByOrder((prev) => ({
-          ...prev,
-          [order.id]: [whatsAppNotification, ...(prev[order.id] || [])],
-        }))
-      }
-      setFeedback({
-        type: 'success',
-        text: `تم تأكيد الدفع للطلب #${order.orderNumber} وإرسال إشعار واتساب للمطبخ!`,
-      })
-    } catch (err: any) {
-      setFeedback({ type: 'error', text: err?.message || 'فشل تأكيد الدفع' })
-    } finally {
-      setPayingOrderId(null)
     }
   }
 
@@ -306,11 +281,10 @@ export const MyOrdersView: React.FC<MyOrdersViewProps> = ({
 
                       <button
                         type="button"
-                        disabled={payingOrderId === order.id}
-                        onClick={() => handlePayOrder(order)}
-                        className="flex-1 py-2.5 px-4 rounded-xl bg-[#A45B3D] hover:bg-[#6A2C2E] text-white text-xs font-extrabold transition disabled:opacity-60"
+                        onClick={() => onOpenOrderDetails(order.id)}
+                        className="flex-1 py-2.5 px-4 rounded-xl bg-[#A45B3D] hover:bg-[#6A2C2E] text-white text-xs font-extrabold transition"
                       >
-                        {payingOrderId === order.id ? 'جاري تأكيد الدفع...' : 'تأكيد الدفع وتثبيت الطلب'}
+                        دفع العربون ورفع الإيصال / الدفع بالبطاقة
                       </button>
                     </div>
                   </div>
@@ -370,15 +344,23 @@ export const MyOrdersView: React.FC<MyOrdersViewProps> = ({
                   </div>
                 )}
 
-                {/* WhatsApp Bot Notification History */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                {/* WhatsApp Bot Notification History & Order Details Subpage Button */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#D9BF77]/20">
+                  <button
+                    type="button"
+                    onClick={() => onOpenOrderDetails(order.id)}
+                    className="px-4 py-2 rounded-xl bg-[#6A2C2E] hover:bg-[#3A0B0B] text-[#F0E5D8] text-xs font-extrabold transition"
+                  >
+                    عرض صفحة تفاصيل الطلب (رفع إيصال العربون / الإلغاء / التقييمات)
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => handleLoadNotifications(order.id)}
                     className="text-xs font-bold text-[#6A2C2E] dark:text-[#D9BF77] hover:underline flex items-center gap-1.5"
                   >
                     <MessageCircle className="w-4 h-4 text-emerald-600" />
-                    <span>عرض إشعارات بوت واتساب لهذا الطلب</span>
+                    <span>عرض إشعارات الطلب</span>
                   </button>
                 </div>
 
